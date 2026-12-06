@@ -1,6 +1,9 @@
 package com.pokerlanka.mixflix
 
 import android.app.PictureInPictureParams
+import androidx.lifecycle.lifecycleScope
+import com.pokerlanka.mixflix.core.tv.TvHomeChannelsManager
+import kotlinx.coroutines.launch
 import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
@@ -82,6 +85,42 @@ class MainActivity : ComponentActivity() {
     /** A title to open, from an Android TV home-screen channel. Cleared once shown. */
     private val deepLinkState = mutableStateOf<Pair<Int, MediaType>?>(null)
 
+    /** TV rows still to ask about, after the viewer chose to add them in Settings. */
+    private val channelQueue = ArrayDeque<Long>()
+
+    // The system prompt refuses to open unless started for a result.
+    @Deprecated("Deprecated in Java")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == REQUEST_SHOW_CHANNEL) {
+            if (channelQueue.isNotEmpty()) askToShowNextTvChannel()
+            else lifecycleScope.launch { TvHomeChannelsManager.refreshHidden(this@MainActivity) }
+        }
+    }
+
+    /** Asks the viewer, one row at a time, to add the app's hidden rows to the TV home screen. */
+    fun showHiddenTvChannels() {
+        channelQueue.clear()
+        channelQueue.addAll(TvHomeChannelsManager.hiddenChannels.value.map { it.second })
+        askToShowNextTvChannel()
+    }
+
+    private fun askToShowNextTvChannel() {
+        val channelId = channelQueue.removeFirstOrNull() ?: return
+        runCatching {
+            @Suppress("DEPRECATION")
+            startActivityForResult(
+                Intent(androidx.tvprovider.media.tv.TvContractCompat.ACTION_REQUEST_CHANNEL_BROWSABLE)
+                    .putExtra(androidx.tvprovider.media.tv.TvContractCompat.EXTRA_CHANNEL_ID, channelId),
+                REQUEST_SHOW_CHANNEL
+            )
+        }.onFailure {
+            com.pokerlanka.mixflix.core.util.AppLog.w("Could not ask to show TV channel $channelId", it)
+            askToShowNextTvChannel()
+        }
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -113,6 +152,7 @@ class MainActivity : ComponentActivity() {
     }
 
     companion object {
+        private const val REQUEST_SHOW_CHANNEL = 4201
         const val EXTRA_MEDIA_ID = "extra_media_id"
         const val EXTRA_MEDIA_TYPE = "extra_media_type"
     }
@@ -184,6 +224,7 @@ private fun MoviepireRoot(
         ?: remember { MutableStateFlow(0) }).collectAsState()
 
     val context = androidx.compose.ui.platform.LocalContext.current
+    val hiddenTvRows by TvHomeChannelsManager.hiddenChannels.collectAsState()
 
     if (playerState.active) {
         BackHandler { viewModel.closePlayer() }
@@ -194,6 +235,7 @@ private fun MoviepireRoot(
             selectedServerIndex = playerState.selectedServerIndex,
             streamResult = playerState.streamResult,
             onlineSubtitles = playerState.onlineSubtitles,
+            isLoadingSubtitles = playerState.isLoadingSubtitles,
             isLoadingStream = playerState.isLoadingStream,
             errorMessage = playerState.error,
             initialPositionMs = playerState.initialPositionMs,
@@ -369,6 +411,8 @@ private fun MoviepireRoot(
                     onDisconnectTv = { viewModel.disconnectFromTv() },
                     onDisconnectAllPhones = { viewModel.disconnectTvClients() },
                     onRefreshCacheSize = { viewModel.refreshCacheSize() },
+                    hiddenTvRows = hiddenTvRows.size,
+                    onShowTvRows = { (context as? MainActivity)?.showHiddenTvChannels() },
                     onClearCache = { viewModel.clearAppCache() },
                     onClearHistory = { viewModel.clearHistory() },
                     onCheckUpdates = { viewModel.checkForUpdates() }

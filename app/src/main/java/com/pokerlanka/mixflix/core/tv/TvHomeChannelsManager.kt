@@ -26,6 +26,19 @@ object TvHomeChannelsManager {
 
     private const val PREFS_NAME = "mixflix_tv_channels"
 
+    private val _hiddenChannels = kotlinx.coroutines.flow.MutableStateFlow<List<Pair<String, Long>>>(emptyList())
+
+    /**
+     * The app's rows that Android keeps off the TV home screen, as (key, channel id).
+     * Settings offers to add them; the system prompt only opens from an activity.
+     */
+    val hiddenChannels: kotlinx.coroutines.flow.StateFlow<List<Pair<String, Long>>> = _hiddenChannels
+
+    /** Checks again which rows are hidden, after the viewer answered the system prompt. */
+    suspend fun refreshHidden(context: Context) = withContext(Dispatchers.IO) {
+        _hiddenChannels.value = _hiddenChannels.value.filterNot { (_, id) -> isBrowsable(context, id) }
+    }
+
     suspend fun publishChannels(
         context: Context,
         continueWatching: List<WatchHistoryEntity>,
@@ -52,10 +65,16 @@ object TvHomeChannelsManager {
                 syncChannel(context, "trending_movies", context.getString(R.string.home_trending_movies), trendingMovies.take(12), isDefault = true)
             }
             if (trendingTv.isNotEmpty()) {
-                syncChannel(context, "trending_tv", context.getString(R.string.home_trending_tv), trendingTv.take(12), isDefault = false)
+                syncChannel(context, "trending_tv", context.getString(R.string.home_trending_tv), trendingTv.take(12), isDefault = true)
             }
         }.onFailure { AppLog.w("Could not update the Android TV home-screen channels", it) }
     }
+
+    private fun isBrowsable(context: Context, channelId: Long): Boolean =
+        runCatching {
+            context.contentResolver.query(TvContractCompat.buildChannelUri(channelId), null, null, null, null)
+                ?.use { c -> c.moveToFirst() && Channel.fromCursor(c).isBrowsable }
+        }.getOrNull() ?: false
 
     private fun syncChannel(
         context: Context,
@@ -101,6 +120,11 @@ object TvHomeChannelsManager {
                 runCatching { TvContractCompat.requestChannelBrowsable(context, channelId) }
             }
         }
+
+        // Android shows only the app's first channel by itself; the others stay hidden
+        // until the viewer adds them from Settings.
+        val others = _hiddenChannels.value.filterNot { it.first == key }
+        _hiddenChannels.value = if (isBrowsable(context, channelId)) others else others + (key to channelId)
 
         // Replace programs in this channel with fresh items
         context.contentResolver.delete(

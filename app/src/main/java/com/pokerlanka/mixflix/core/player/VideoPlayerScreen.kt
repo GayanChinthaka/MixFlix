@@ -37,6 +37,7 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -142,6 +143,7 @@ import kotlinx.coroutines.flow.SharedFlow
 private const val PROGRESS_SAVE_INTERVAL_MS = 10_000L
 private const val INFO_PANEL_TIMEOUT_MS = 8_000L
 private const val GESTURE_INDICATOR_MS = 700L
+private const val SUBTITLE_ATTACH_TIMEOUT_MS = 15_000L
 
 /** What the info panel shows about the video that is playing. */
 data class PlayerInfo(
@@ -176,6 +178,7 @@ fun VideoPlayerScreen(
     selectedServerIndex: Int,
     streamResult: StreamResult?,
     onlineSubtitles: List<SubtitleTrack> = emptyList(),
+    isLoadingSubtitles: Boolean = false,
     isLoadingStream: Boolean,
     errorMessage: String?,
     initialPositionMs: Long = 0L,
@@ -616,6 +619,13 @@ fun VideoPlayerScreen(
             showInfo = false
         }
     }
+    // Give up waiting for a picked subtitle that never shows up in the track list.
+    LaunchedEffect(pendingSubtitleLabel) {
+        if (pendingSubtitleLabel != null) {
+            delay(SUBTITLE_ATTACH_TIMEOUT_MS)
+            pendingSubtitleLabel = null
+        }
+    }
     LaunchedEffect(seekFeedbackNonce) {
         if (seekFeedback != 0) {
             delay(GESTURE_INDICATOR_MS)
@@ -653,6 +663,9 @@ fun VideoPlayerScreen(
             }
         }
     }
+
+    // Online subtitles are still being searched for, or a picked one is being added.
+    val subtitlesBusy = isLoadingSubtitles || pendingSubtitleLabel != null
 
     val activeError: String? = errorMessage ?: (playerError ?: allServersFailedError)?.let { stringResource(it) }
 
@@ -1159,7 +1172,12 @@ fun VideoPlayerScreen(
                                     )
                                     Spacer(Modifier.width(5.dp))
                                     val subCount = subtitleOptions.size + pendingSubtitles.size
-                                    Text(stringResource(R.string.player_subtitles_count, subCount), color = Color.White, fontSize = 12.sp)
+                                    Text(
+                                        if (subtitlesBusy) stringResource(R.string.player_subtitles_loading)
+                                        else stringResource(R.string.player_subtitles_count, subCount),
+                                        color = Color.White,
+                                        fontSize = 12.sp
+                                    )
                                 }
                                 if (hasNextEpisode) {
                                     FocusablePlayerPill(
@@ -1199,21 +1217,39 @@ fun VideoPlayerScreen(
         }
 
         // Brightness / volume level while swiping.
+        // Shown on the side being swiped: brightness on the left, volume on the right.
         swipeIndicator?.let { (isBrightness, level) ->
-            GestureBubble(
-                modifier = Modifier.align(Alignment.TopCenter).padding(top = 40.dp),
-                icon = {
-                    Icon(
-                        if (isBrightness) Icons.Default.BrightnessMedium else Icons.AutoMirrored.Filled.VolumeUp,
-                        null, tint = Color.White, modifier = Modifier.size(24.dp)
-                    )
-                },
-                label = stringResource(
-                    if (isBrightness) R.string.player_brightness else R.string.player_volume,
-                    (level * 100).roundToInt()
-                ),
-                progress = level
+            VerticalLevelIndicator(
+                modifier = Modifier
+                    .align(if (isBrightness) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(horizontal = 48.dp),
+                isBrightness = isBrightness,
+                level = level
             )
+        }
+
+        // Subtitle status, shown even while the controls are hidden.
+        if (subtitlesBusy && streamResult != null && activeError == null && !isInPipMode) {
+            Surface(
+                color = Color.Black.copy(alpha = 0.6f),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 72.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    CircularProgressIndicator(color = Color.White, strokeWidth = 2.dp, modifier = Modifier.size(14.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        stringResource(if (pendingSubtitleLabel != null) R.string.player_subtitle_adding else R.string.player_subtitles_loading),
+                        color = Color.White,
+                        fontSize = 12.sp
+                    )
+                }
+            }
         }
 
         AnimatedVisibility(
@@ -1411,6 +1447,39 @@ private fun GestureBubble(
                     Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Color(0xFFE50914)))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun VerticalLevelIndicator(modifier: Modifier, isBrightness: Boolean, level: Float) {
+    Surface(color = Color.Black.copy(alpha = 0.6f), shape = RoundedCornerShape(22.dp), modifier = modifier) {
+        Column(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 14.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text("${(level * 100).roundToInt()}", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+            Spacer(Modifier.height(8.dp))
+            Box(
+                modifier = Modifier
+                    .width(6.dp)
+                    .height(140.dp)
+                    .clip(RoundedCornerShape(3.dp))
+                    .background(Color.White.copy(alpha = 0.25f)),
+                contentAlignment = Alignment.BottomCenter
+            ) {
+                Box(Modifier.fillMaxWidth().fillMaxHeight(level).background(Color(0xFFE50914)))
+            }
+            Spacer(Modifier.height(8.dp))
+            Icon(
+                if (isBrightness) Icons.Default.BrightnessMedium else Icons.AutoMirrored.Filled.VolumeUp,
+                contentDescription = stringResource(
+                    if (isBrightness) R.string.player_brightness else R.string.player_volume,
+                    (level * 100).roundToInt()
+                ),
+                tint = Color.White,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }

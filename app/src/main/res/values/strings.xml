@@ -104,4 +104,12 @@
     <string name="player_seek_forward_label">+10s</string>
     <string name="player_brightness">Brightness %1$d%%</string>
     <string name="player_volume">Volume %1$d%%</string>
+    <string name="player_subtitles_loading">Loading subtitles…</string>
+    <string name="player_subtitle_adding">Adding subtitle…</string>
+    <string name="settings_tv_home_rows">Rows on TV home screen</string>
+    <string name="settings_tv_home_rows_all_shown">Continue Watching, Trending Movies and Trending TV Series are on the home screen</string>
+    <plurals name="settings_tv_home_rows_hidden">
+        <item quantity="one">%d row is hidden. Select to add it.</item>
+        <item quantity="other">%d rows are hidden. Select to add them.</item>
+    </plurals>
 </resources>

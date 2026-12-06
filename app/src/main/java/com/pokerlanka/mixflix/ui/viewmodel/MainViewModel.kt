@@ -38,6 +38,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.filter
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -87,10 +90,12 @@ data class PlayerSessionState(
     val isLoadingStream: Boolean = false,
     val streamResult: StreamResult? = null,
     val onlineSubtitles: List<SubtitleTrack> = emptyList(),
+    val isLoadingSubtitles: Boolean = false,
     val error: String? = null
 )
 
 private const val PAIRING_TIMEOUT_MS = 10_000L
+private const val TV_CHANNEL_PUBLISH_DEBOUNCE_MS = 2_000L
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -153,6 +158,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     init {
         loadHome()
         if (isTvDevice) {
+            publishTvHomeChannels()
             tvRemoteServer?.start()
             viewModelScope.launch {
                 tvRemoteServer?.playRequests?.collect { req ->
@@ -226,14 +232,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }.onSuccess {
                 _homeState.value = it
-                if (isTvDevice) {
-                    com.pokerlanka.mixflix.core.tv.TvHomeChannelsManager.publishChannels(
-                        context = getApplication(),
-                        continueWatching = watchHistory.value,
-                        trendingMovies = it.trendingMovies,
-                        trendingTv = it.trendingTv
-                    )
-                }
             }.onFailure { err ->
                 AppLog.e("Home screen failed to load", err)
                 _homeState.value = _homeState.value.copy(
@@ -241,6 +239,30 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     errorRes = ErrorMessages.from(err)
                 )
             }
+        }
+    }
+
+    /**
+     * Keeps the Android TV home-screen rows up to date. Reads watch history straight from
+     * the database, so Continue Watching is filled even before any screen shows it.
+     */
+    @OptIn(kotlinx.coroutines.FlowPreview::class)
+    private fun publishTvHomeChannels() {
+        viewModelScope.launch {
+            combine(
+                db.watchHistoryDao().observeRecent(),
+                _homeState
+            ) { history, home -> history to home }
+                .filter { (_, home) -> !home.isLoading }
+                .debounce(TV_CHANNEL_PUBLISH_DEBOUNCE_MS)
+                .collect { (history, home) ->
+                    com.pokerlanka.mixflix.core.tv.TvHomeChannelsManager.publishChannels(
+                        context = getApplication(),
+                        continueWatching = history,
+                        trendingMovies = home.trendingMovies,
+                        trendingTv = home.trendingTv
+                    )
+                }
         }
     }
 
@@ -410,7 +432,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 candidateServers = candidates,
                 selectedServerIndex = 0,
                 isLoadingStream = preloadedStream == null,
-                streamResult = preloadedStream
+                streamResult = preloadedStream,
+                isLoadingSubtitles = true
             )
 
             tvRemoteServer?.broadcastStatus(title, true)
@@ -426,7 +449,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (current.active && current.mediaId == mediaId &&
                     current.season == season && current.episode == episode
                 ) {
-                    _playerState.value = current.copy(onlineSubtitles = subs)
+                    _playerState.value = current.copy(onlineSubtitles = subs, isLoadingSubtitles = false)
                 }
             }
         }

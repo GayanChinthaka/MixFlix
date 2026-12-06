@@ -133,6 +133,8 @@ fun SettingsScreen(
     onDisconnectTv: () -> Unit,
     onDisconnectAllPhones: () -> Unit = {},
     onRefreshCacheSize: () -> Unit = {},
+    hiddenTvRows: Int = 0,
+    onShowTvRows: () -> Unit = {},
     onClearCache: () -> Unit,
     onClearHistory: () -> Unit,
     onCheckUpdates: () -> Unit
@@ -153,6 +155,8 @@ fun SettingsScreen(
             pairedTvName = pairedTvName,
             tvConnectedClients = tvConnectedClients,
             cacheSizeBytes = cacheSizeBytes,
+            hiddenTvRows = hiddenTvRows,
+            onShowTvRows = onShowTvRows,
             onNavigate = { activeSection = it }
         )
         SettingsSection.STREAM_SOURCE -> StreamSourceSettingsSubScreen(
@@ -211,6 +215,8 @@ private fun SettingsMainMenu(
     pairedTvName: String?,
     tvConnectedClients: Int,
     cacheSizeBytes: Long,
+    hiddenTvRows: Int,
+    onShowTvRows: () -> Unit,
     onNavigate: (SettingsSection) -> Unit
 ) {
     val context = LocalContext.current
@@ -266,7 +272,15 @@ private fun SettingsMainMenu(
         item {
             Material3SettingsGroup(
                 title = stringResource(R.string.settings_group_devices_data),
-                items = listOf(
+                items = listOfNotNull(
+                    if (isTv) Material3SettingsItem(
+                        icon = Icons.Default.Tv,
+                        title = stringResource(R.string.settings_tv_home_rows),
+                        description = if (hiddenTvRows > 0) {
+                            pluralStringResource(R.plurals.settings_tv_home_rows_hidden, hiddenTvRows, hiddenTvRows)
+                        } else stringResource(R.string.settings_tv_home_rows_all_shown),
+                        onClick = { if (hiddenTvRows > 0) onShowTvRows() }
+                    ) else null,
                     Material3SettingsItem(
                         icon = Icons.Default.Devices,
                         title = stringResource(R.string.settings_section_connect_device),
