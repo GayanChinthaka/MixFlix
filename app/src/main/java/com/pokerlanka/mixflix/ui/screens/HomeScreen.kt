@@ -102,6 +102,12 @@ fun HomeScreen(
                     }
                 }
 
+                if (state.failedRowCount > 0) {
+                    item {
+                        PartialFailureBanner(failedRows = state.failedRowCount, onRetry = onRetry)
+                    }
+                }
+
                 if (history.isNotEmpty()) {
                     item {
                         ContinueWatchingRow(
@@ -310,6 +316,32 @@ private fun MediaCarousel(
                     cardWidth = cardWidth,
                     onClick = { onMediaClick(media.id, media.mediaType) }
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun PartialFailureBanner(failedRows: Int, onRetry: () -> Unit) {
+    androidx.compose.material3.Surface(
+        color = Color(0xFF2A1E1E),
+        shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 8.dp)
+    ) {
+        androidx.compose.foundation.layout.Row(
+            modifier = Modifier.padding(start = 14.dp, end = 6.dp, top = 4.dp, bottom = 4.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = androidx.compose.ui.res.pluralStringResource(R.plurals.home_rows_failed, failedRows, failedRows),
+                color = Color(0xFFE0C0C0),
+                fontSize = 13.sp,
+                modifier = Modifier.weight(1f)
+            )
+            androidx.compose.material3.TextButton(onClick = onRetry) {
+                Text(stringResource(R.string.error_retry), color = MoviepireRed, fontWeight = FontWeight.SemiBold)
             }
         }
     }

@@ -21,6 +21,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.BrightnessMedium
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Info
+import kotlin.math.roundToInt
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -130,6 +140,19 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 
 private const val PROGRESS_SAVE_INTERVAL_MS = 10_000L
+private const val INFO_PANEL_TIMEOUT_MS = 8_000L
+private const val GESTURE_INDICATOR_MS = 700L
+
+/** What the info panel shows about the video that is playing. */
+data class PlayerInfo(
+    val title: String,
+    val episodeLabel: String? = null,
+    val overview: String = "",
+    val year: String = "",
+    val rating: Double = 0.0,
+    val runtimeMinutes: Int? = null,
+    val genres: List<String> = emptyList()
+)
 
 private data class VideoQualityOption(
     val label: String,
@@ -162,6 +185,8 @@ fun VideoPlayerScreen(
     defaultQualityHeight: Int = 0,
     defaultSubtitleLang: String = "si",
     hasPairedTv: Boolean = false,
+    info: PlayerInfo? = null,
+    enableSwipeGestures: Boolean = false,
     remoteControlEvents: SharedFlow<String>? = null,
     onStreamExtracted: (StreamResult) -> Unit,
     onSwitchServer: (index: Int, resumePositionMs: Long) -> Unit,
@@ -202,6 +227,14 @@ fun VideoPlayerScreen(
     var showQualityMenu by remember { mutableStateOf(false) }
     var showSubtitleMenu by remember { mutableStateOf(false) }
     var showSpeedMenu by remember { mutableStateOf(false) }
+    var showInfo by remember { mutableStateOf(false) }
+
+    // Double-tap seek feedback: -1 rewind, +1 forward; nonce restarts the hide timer.
+    var seekFeedback by remember { mutableIntStateOf(0) }
+    var seekFeedbackNonce by remember { mutableIntStateOf(0) }
+    // Swipe feedback: which control is changing and its level (0..1).
+    var swipeIndicator by remember { mutableStateOf<Pair<Boolean, Float>?>(null) }
+    var swipeIndicatorNonce by remember { mutableIntStateOf(0) }
 
     val playPauseFocusRequester = remember { FocusRequester() }
     val rewindFocusRequester = remember { FocusRequester() }
@@ -277,6 +310,11 @@ fun VideoPlayerScreen(
         insetsController?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         insetsController?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
+            activity?.window?.let { w ->
+                w.attributes = w.attributes.apply {
+                    screenBrightness = android.view.WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                }
+            }
             insetsController?.show(WindowInsetsCompat.Type.systemBars())
             activity?.requestedOrientation = originalOrientation
         }
@@ -571,6 +609,26 @@ fun VideoPlayerScreen(
         onDispose { hostView.keepScreenOn = false }
     }
 
+    LaunchedEffect(showInfo) {
+        if (showInfo) {
+            showControls = false
+            delay(INFO_PANEL_TIMEOUT_MS)
+            showInfo = false
+        }
+    }
+    LaunchedEffect(seekFeedbackNonce) {
+        if (seekFeedback != 0) {
+            delay(GESTURE_INDICATOR_MS)
+            seekFeedback = 0
+        }
+    }
+    LaunchedEffect(swipeIndicatorNonce) {
+        if (swipeIndicator != null) {
+            delay(GESTURE_INDICATOR_MS)
+            swipeIndicator = null
+        }
+    }
+
     LaunchedEffect(showControls, isPlaying, showQualityMenu, showSubtitleMenu, showSpeedMenu) {
         if (showControls && isPlaying && !showQualityMenu && !showSubtitleMenu && !showSpeedMenu) {
             delay(5000L)
@@ -609,6 +667,7 @@ fun VideoPlayerScreen(
                     when {
                         code == KeyEvent.KEYCODE_BACK -> {
                             when {
+                                showInfo -> showInfo = false
                                 showQualityMenu || showSubtitleMenu || showSpeedMenu -> {
                                     showQualityMenu = false
                                     showSubtitleMenu = false
@@ -666,18 +725,62 @@ fun VideoPlayerScreen(
             }
             .pointerInput(isLocked) {
                 detectTapGestures(
-                    onTap = { showControls = !showControls },
+                    onTap = {
+                        if (showInfo) showInfo = false else showControls = !showControls
+                    },
                     onDoubleTap = { offset ->
-                        if (!isLocked) {
+                        if (!isLocked && streamResult != null) {
                             if (offset.x < size.width / 2f) {
                                 exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                                seekFeedback = -1
                             } else {
                                 exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L)
+                                seekFeedback = 1
                             }
+                            seekFeedbackNonce++
                         }
                     }
                 )
             }
+            .then(
+                if (enableSwipeGestures && !isLocked && !isInPipMode && streamResult != null) {
+                    Modifier.pointerInput(Unit) {
+                        val activity = context as? Activity
+                        val audio = context.getSystemService(android.content.Context.AUDIO_SERVICE) as android.media.AudioManager
+                        val maxVolume = audio.getStreamMaxVolume(android.media.AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+                        var isBrightness = false
+                        var level = 0f
+                        detectVerticalDragGestures(
+                            onDragStart = { offset ->
+                                isBrightness = offset.x < size.width / 2f
+                                level = if (isBrightness) {
+                                    val current = activity?.window?.attributes?.screenBrightness ?: -1f
+                                    if (current >= 0f) current else currentSystemBrightness(context)
+                                } else {
+                                    audio.getStreamVolume(android.media.AudioManager.STREAM_MUSIC).toFloat() / maxVolume
+                                }
+                            }
+                        ) { change, dragAmount ->
+                            change.consume()
+                            // A full-height swipe moves the level from 0 to 1.
+                            level = (level - dragAmount / size.height).coerceIn(0f, 1f)
+                            if (isBrightness) {
+                                activity?.window?.let { w ->
+                                    w.attributes = w.attributes.apply { screenBrightness = level.coerceAtLeast(0.01f) }
+                                }
+                            } else {
+                                audio.setStreamVolume(
+                                    android.media.AudioManager.STREAM_MUSIC,
+                                    (level * maxVolume).roundToInt(),
+                                    0
+                                )
+                            }
+                            swipeIndicator = isBrightness to level
+                            swipeIndicatorNonce++
+                        }
+                    }
+                } else Modifier
+            )
     ) {
         if (streamResult == null && candidateServers.isNotEmpty() && allServersFailedError == null) {
             val activeServer = candidateServers.getOrElse(selectedServerIndex) { candidateServers.first() }
@@ -846,6 +949,15 @@ fun VideoPlayerScreen(
                                     Icon(Icons.Default.Cast, contentDescription = stringResource(R.string.player_watch_on_tv), tint = Color(0xFF58A6FF))
                                 }
                             }
+                            if (info != null) {
+                                FocusablePlayerIcon(
+                                    onClick = { showInfo = true },
+                                    shape = CircleShape,
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(Icons.Default.Info, contentDescription = stringResource(R.string.player_info), tint = Color.White)
+                                }
+                            }
                             FocusablePlayerIcon(
                                 onClick = { isLocked = true },
                                 shape = CircleShape,
@@ -929,7 +1041,8 @@ fun VideoPlayerScreen(
                                     modifier = Modifier
                                         .weight(1f)
                                         .padding(horizontal = 12.dp)
-                                        .height(24.dp)
+                                        // Tall touch area around a thin bar, so it is easy to grab on a phone.
+                                        .height(44.dp)
                                         .pointerInput(duration) {
                                             detectTapGestures { offset ->
                                                 if (duration > 0L && size.width > 0) {
@@ -1070,6 +1183,52 @@ fun VideoPlayerScreen(
                         }
                     }
                 }
+            }
+        }
+
+        // Double-tap seek feedback on the side that was tapped.
+        if (seekFeedback != 0) {
+            val back = seekFeedback < 0
+            GestureBubble(
+                modifier = Modifier
+                    .align(if (back) Alignment.CenterStart else Alignment.CenterEnd)
+                    .padding(horizontal = 72.dp),
+                icon = { Icon(if (back) Icons.Default.Replay10 else Icons.Default.Forward10, null, tint = Color.White, modifier = Modifier.size(30.dp)) },
+                label = stringResource(if (back) R.string.player_seek_back_label else R.string.player_seek_forward_label)
+            )
+        }
+
+        // Brightness / volume level while swiping.
+        swipeIndicator?.let { (isBrightness, level) ->
+            GestureBubble(
+                modifier = Modifier.align(Alignment.TopCenter).padding(top = 40.dp),
+                icon = {
+                    Icon(
+                        if (isBrightness) Icons.Default.BrightnessMedium else Icons.AutoMirrored.Filled.VolumeUp,
+                        null, tint = Color.White, modifier = Modifier.size(24.dp)
+                    )
+                },
+                label = stringResource(
+                    if (isBrightness) R.string.player_brightness else R.string.player_volume,
+                    (level * 100).roundToInt()
+                ),
+                progress = level
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showInfo && info != null && activeError == null && !isInPipMode,
+            enter = slideInHorizontally { it } + fadeIn(),
+            exit = slideOutHorizontally { it } + fadeOut(),
+            modifier = Modifier.align(Alignment.CenterEnd)
+        ) {
+            if (info != null) {
+                PlayerInfoPanel(
+                    info = info,
+                    provider = streamResult?.sourceLabel?.takeIf { it.isNotBlank() }
+                        ?: candidateServers.getOrNull(selectedServerIndex)?.first,
+                    onClose = { showInfo = false }
+                )
             }
         }
 
@@ -1224,6 +1383,117 @@ fun VideoPlayerScreen(
         }
     }
 }
+
+@Composable
+private fun GestureBubble(
+    modifier: Modifier = Modifier,
+    icon: @Composable () -> Unit,
+    label: String,
+    progress: Float? = null
+) {
+    Surface(color = Color.Black.copy(alpha = 0.6f), shape = RoundedCornerShape(14.dp), modifier = modifier) {
+        Column(
+            modifier = Modifier.padding(horizontal = 18.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            icon()
+            Spacer(Modifier.height(4.dp))
+            Text(label, color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            if (progress != null) {
+                Spacer(Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .width(120.dp)
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(2.dp))
+                        .background(Color.White.copy(alpha = 0.25f))
+                ) {
+                    Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Color(0xFFE50914)))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlayerInfoPanel(info: PlayerInfo, provider: String?, onClose: () -> Unit) {
+    val closeFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(80L)
+        runCatching { closeFocus.requestFocus() }
+    }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+        val panelWidth = (maxWidth * 0.45f).coerceIn(280.dp, 460.dp)
+        Box(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .width(panelWidth)
+                .fillMaxSize()
+                .background(
+                    Brush.horizontalGradient(
+                        listOf(Color.Transparent, Color.Black.copy(alpha = 0.85f), Color.Black.copy(alpha = 0.95f))
+                    )
+                )
+                // Taps inside the panel do not reach the player behind it.
+                .pointerInput(Unit) { detectTapGestures { } }
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(start = 56.dp, end = 24.dp, top = 20.dp, bottom = 20.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Row(verticalAlignment = Alignment.Top) {
+                    Text(
+                        info.title,
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 20.sp,
+                        modifier = Modifier.weight(1f)
+                    )
+                    FocusablePlayerIcon(
+                        onClick = onClose,
+                        shape = CircleShape,
+                        modifier = Modifier.size(40.dp).focusRequester(closeFocus)
+                    ) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.player_info_close), tint = Color.White)
+                    }
+                }
+                if (!info.episodeLabel.isNullOrBlank()) {
+                    Text(info.episodeLabel, color = Color.LightGray, fontSize = 13.sp)
+                }
+                Spacer(Modifier.height(8.dp))
+                val facts = listOfNotNull(
+                    info.year.takeIf { it.isNotBlank() },
+                    info.rating.takeIf { it > 0 }?.let { stringResource(R.string.player_info_rating, String.format("%.1f", it)) },
+                    info.runtimeMinutes?.takeIf { it > 0 }?.let { stringResource(R.string.player_info_runtime, it) }
+                )
+                if (facts.isNotEmpty()) {
+                    Text(facts.joinToString("  •  "), color = Color(0xFFFFD54F), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                }
+                if (info.genres.isNotEmpty()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(info.genres.joinToString(", "), color = Color.LightGray, fontSize = 12.sp)
+                }
+                if (!provider.isNullOrBlank()) {
+                    Spacer(Modifier.height(4.dp))
+                    Text(stringResource(R.string.player_info_provider, provider), color = Color.Gray, fontSize = 12.sp)
+                }
+                if (info.overview.isNotBlank()) {
+                    Spacer(Modifier.height(12.dp))
+                    Text(info.overview, color = Color(0xFFE0E0E6), fontSize = 13.sp, lineHeight = 19.sp)
+                }
+            }
+        }
+    }
+}
+
+private fun currentSystemBrightness(context: android.content.Context): Float =
+    runCatching {
+        android.provider.Settings.System.getInt(
+            context.contentResolver, android.provider.Settings.System.SCREEN_BRIGHTNESS
+        ) / 255f
+    }.getOrDefault(0.5f).coerceIn(0f, 1f)
 
 @Composable
 private fun FocusablePlayerIcon(

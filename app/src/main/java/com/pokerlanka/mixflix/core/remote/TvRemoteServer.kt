@@ -44,6 +44,7 @@ class TvRemoteServer(private val context: Context) {
     companion object {
         const val SERVICE_TYPE = "_moviepire._tcp."
         const val DEFAULT_PORT = 8765
+        private const val SESSION_CLOSE_TIMEOUT_MS = 300L
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -227,7 +228,19 @@ class TvRemoteServer(private val context: Context) {
         runCatching {
             registrationListener?.let { nsdManager?.unregisterService(it) }
         }
-        // Stopping the engine closes open phone connections.
+        // Tell connected phones the TV is going away, then stop the engine.
+        val open = sessions.toList()
+        if (open.isNotEmpty()) {
+            runCatching {
+                kotlinx.coroutines.runBlocking(Dispatchers.IO) {
+                    kotlinx.coroutines.withTimeoutOrNull(SESSION_CLOSE_TIMEOUT_MS) {
+                        open.forEach { session ->
+                            runCatching { session.close(CloseReason(CloseReason.Codes.GOING_AWAY, "TV app closed")) }
+                        }
+                    }
+                }
+            }.onFailure { AppLog.w("Could not close phone connections cleanly", it) }
+        }
         runCatching { server?.stop(500, 1000) }
         server = null
         sessions.clear()

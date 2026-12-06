@@ -204,6 +204,25 @@ private fun MoviepireRoot(
             defaultQualityHeight = settings.defaultQuality,
             defaultSubtitleLang = settings.defaultSubtitleLang,
             hasPairedTv = !pairedTvName.isNullOrBlank(),
+            info = remember(playerState.mediaId, playerState.season, playerState.episode, playerState.title, detailsState) {
+                // Details are shown when the loaded title matches what is playing.
+                val d = detailsState.details?.takeIf { it.id == playerState.mediaId && it.mediaType == playerState.mediaType }
+                val ep = if (playerState.mediaType == MediaType.TV) {
+                    detailsState.episodes.firstOrNull {
+                        it.seasonNumber == playerState.season && it.episodeNumber == playerState.episode
+                    }
+                } else null
+                com.pokerlanka.mixflix.core.player.PlayerInfo(
+                    title = d?.title ?: playerState.title,
+                    episodeLabel = listOfNotNull(playerState.subtitle, ep?.name).joinToString(" · ").ifBlank { null },
+                    overview = ep?.overview?.takeIf { it.isNotBlank() } ?: d?.overview.orEmpty(),
+                    year = d?.releaseYear.orEmpty(),
+                    rating = d?.rating ?: 0.0,
+                    runtimeMinutes = ep?.runtimeMinutes ?: d?.runtimeMinutes,
+                    genres = d?.genres.orEmpty()
+                )
+            },
+            enableSwipeGestures = !isTv,
             remoteControlEvents = viewModel.tvRemoteServer?.controlRequests,
             onStreamExtracted = { viewModel.onStreamExtracted(it) },
             onSwitchServer = { index, resumeAt -> viewModel.switchPlayerServer(index, resumeAt) },

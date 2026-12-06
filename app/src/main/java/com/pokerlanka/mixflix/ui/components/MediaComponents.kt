@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Forward10
 import androidx.compose.material.icons.filled.Pause
@@ -103,23 +104,16 @@ fun MediaPosterCard(
                 .aspectRatio(2f / 3f)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                if (item.posterUrl.isNullOrBlank()) {
-                    // No poster on TMDB: show the title instead of an empty grey box.
-                    Text(
-                        text = item.title,
-                        color = Color(0xFFB3B3C0),
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier
-                            .align(Alignment.Center)
-                            .padding(10.dp)
-                    )
+                // No poster on TMDB, or it failed to load: show the title instead of an empty grey box.
+                var imageFailed by remember(item.posterUrl) { mutableStateOf(false) }
+                if (item.posterUrl.isNullOrBlank() || imageFailed) {
+                    PosterFallback(title = item.title, showIcon = imageFailed)
                 } else {
                     AsyncImage(
                         model = item.posterUrl,
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
+                        onError = { imageFailed = true },
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -199,6 +193,32 @@ fun MediaPosterCard(
                 overflow = TextOverflow.Ellipsis
             )
         }
+    }
+}
+
+@Composable
+private fun PosterFallback(title: String, showIcon: Boolean) {
+    Column(
+        modifier = Modifier.fillMaxSize().padding(10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center
+    ) {
+        if (showIcon) {
+            Icon(
+                Icons.Default.BrokenImage,
+                contentDescription = stringResource(R.string.image_unavailable),
+                tint = Color(0xFF6E6E7A),
+                modifier = Modifier.size(28.dp)
+            )
+            Spacer(modifier = Modifier.height(6.dp))
+        }
+        Text(
+            text = title,
+            color = Color(0xFFB3B3C0),
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            textAlign = TextAlign.Center
+        )
     }
 }
 

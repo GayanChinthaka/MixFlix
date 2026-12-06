@@ -172,6 +172,9 @@ class SnifferHandle internal constructor(private val webView: WebView) {
         webView.webChromeClient = null
         webView.webViewClient = WebViewClient()
         webView.loadUrl("about:blank")
+        // Detach before destroy so the WebView is not left in the view tree.
+        (webView.parent as? android.view.ViewGroup)?.removeView(webView)
+        webView.removeAllViews()
         webView.destroy()
     }
 }

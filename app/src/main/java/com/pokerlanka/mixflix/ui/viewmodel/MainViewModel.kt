@@ -55,7 +55,9 @@ data class HomeUiState(
     val trendingTv: List<MediaItem> = emptyList(),
     val popularMovies: List<MediaItem> = emptyList(),
     val popularTv: List<MediaItem> = emptyList(),
-    val topRatedMovies: List<MediaItem> = emptyList()
+    val topRatedMovies: List<MediaItem> = emptyList(),
+    /** Rows that failed to load while others loaded; the screen offers a retry. */
+    val failedRowCount: Int = 0
 )
 
 data class DetailsUiState(
@@ -218,7 +220,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         trendingTv = trendingT,
                         popularMovies = popularM,
                         popularTv = popularT,
-                        topRatedMovies = topRatedM
+                        topRatedMovies = topRatedM,
+                        failedRowCount = rows.count { it.isFailure }
                     )
                 )
             }.onSuccess {
@@ -328,22 +331,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             val key = "${details.mediaType.apiPath}_${details.id}"
             val exists = watchlist.value.any { it.key == key }
-            if (exists) {
-                db.watchlistDao().deleteByKey(key)
-            } else {
-                db.watchlistDao().insert(
-                    WatchlistEntity(
-                        key = key,
-                        mediaId = details.id,
-                        mediaType = details.mediaType.apiPath,
-                        title = details.title,
-                        posterUrl = details.posterUrl,
-                        backdropUrl = details.backdropUrl,
-                        rating = details.rating,
-                        releaseYear = details.releaseYear
+            suspendRunCatching {
+                if (exists) {
+                    db.watchlistDao().deleteByKey(key)
+                } else {
+                    db.watchlistDao().insert(
+                        WatchlistEntity(
+                            key = key,
+                            mediaId = details.id,
+                            mediaType = details.mediaType.apiPath,
+                            title = details.title,
+                            posterUrl = details.posterUrl,
+                            backdropUrl = details.backdropUrl,
+                            rating = details.rating,
+                            releaseYear = details.releaseYear
+                        )
                     )
-                )
-            }
+                }
+            }.onFailure { AppLog.e("Could not update the watchlist for $key", it) }
         }
     }
 
@@ -510,21 +515,23 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val p = _playerState.value.takeIf { it.active } ?: lastClosedSession ?: return
         if (p.mediaId <= 0 || durationMs <= 0L) return
         viewModelScope.launch {
-            db.watchHistoryDao().upsert(
-                WatchHistoryEntity(
-                    key = "${p.mediaType.apiPath}_${p.mediaId}",
-                    mediaId = p.mediaId,
-                    mediaType = p.mediaType.apiPath,
-                    title = p.title,
-                    posterUrl = p.posterUrl,
-                    backdropUrl = p.backdropUrl,
-                    seasonNumber = p.season,
-                    episodeNumber = p.episode,
-                    episodeTitle = p.subtitle,
-                    positionMs = positionMs,
-                    durationMs = durationMs
+            suspendRunCatching {
+                db.watchHistoryDao().upsert(
+                    WatchHistoryEntity(
+                        key = "${p.mediaType.apiPath}_${p.mediaId}",
+                        mediaId = p.mediaId,
+                        mediaType = p.mediaType.apiPath,
+                        title = p.title,
+                        posterUrl = p.posterUrl,
+                        backdropUrl = p.backdropUrl,
+                        seasonNumber = p.season,
+                        episodeNumber = p.episode,
+                        episodeTitle = p.subtitle,
+                        positionMs = positionMs,
+                        durationMs = durationMs
+                    )
                 )
-            )
+            }.onFailure { AppLog.w("Could not save progress for ${p.mediaType.apiPath} ${p.mediaId}", it) }
         }
     }
 

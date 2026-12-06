@@ -90,4 +90,18 @@
 
     <!-- Remote play request without a title -->
     <string name="remote_untitled">Title #%1$d</string>
+    <plurals name="home_rows_failed">
+        <item quantity="one">%d row could not load.</item>
+        <item quantity="other">%d rows could not load.</item>
+    </plurals>
+    <string name="image_unavailable">Image unavailable</string>
+    <string name="player_info">Info</string>
+    <string name="player_info_close">Close info</string>
+    <string name="player_info_rating">TMDB %1$s/10</string>
+    <string name="player_info_provider">Source: %1$s</string>
+    <string name="player_info_runtime">%1$d min</string>
+    <string name="player_seek_back_label">-10s</string>
+    <string name="player_seek_forward_label">+10s</string>
+    <string name="player_brightness">Brightness %1$d%%</string>
+    <string name="player_volume">Volume %1$d%%</string>
 </resources>
