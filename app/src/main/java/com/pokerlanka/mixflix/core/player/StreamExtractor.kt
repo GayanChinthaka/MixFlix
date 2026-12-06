@@ -1,6 +1,7 @@
 package com.pokerlanka.mixflix.core.player
 
 import android.annotation.SuppressLint
+import android.os.SystemClock
 import android.webkit.JavascriptInterface
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
@@ -8,17 +9,36 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import com.pokerlanka.mixflix.core.adblock.AdBlockEngine
 import com.pokerlanka.mixflix.core.model.CustomSiteConfig
 import com.pokerlanka.mixflix.core.model.MediaType
 import com.pokerlanka.mixflix.core.model.SourceProvider
 import com.pokerlanka.mixflix.core.model.StreamResult
 import com.pokerlanka.mixflix.core.model.SubtitleTrack
+import com.pokerlanka.mixflix.core.util.AppLog
 import java.util.concurrent.atomic.AtomicBoolean
 
 object EmbedUrlBuilder {
 
     fun buildCandidateUrls(
+        mediaId: Int,
+        mediaType: MediaType,
+        season: Int,
+        episode: Int,
+        source: SourceProvider,
+        customSite: CustomSiteConfig?,
+        preferredLabel: String? = null
+    ): List<Pair<String, String>> {
+        val candidates = buildInDefaultOrder(mediaId, mediaType, season, episode, source, customSite)
+        if (preferredLabel == null) return candidates
+        // Try the server that worked last time first; keep the rest in their usual order.
+        val (preferred, others) = candidates.partition { it.first == preferredLabel }
+        return preferred + others
+    }
+
+    private fun buildInDefaultOrder(
         mediaId: Int,
         mediaType: MediaType,
         season: Int,
@@ -72,24 +92,43 @@ object EmbedUrlBuilder {
     }
 }
 
-private const val STREAM_HOOK_JS = """
+/**
+ * Injected into the page and, where supported, into every frame (the video player usually
+ * sits in a cross-origin iframe). Reports stream URLs, reports "not found" pages, mutes any
+ * media the page plays, and presses the player's play button so the stream starts loading.
+ */
+private val STREAM_HOOK_JS = """
 (function() {
     if (window.__mpHooked) return;
     window.__mpHooked = true;
+    const excluded = ${StreamUrlFilter.excludedTokensJsArray()};
     function checkUrl(u) {
         if (!u || typeof u !== 'string') return;
         const l = u.toLowerCase();
         if (l.includes('.m3u8') || l.includes('.mp4') || l.includes('master.txt') || l.includes('/playlist/')) {
-            if (!l.includes('trailer') && !l.includes('ads')) {
-                window.MoviepireBridge && window.MoviepireBridge.onStreamFound(u);
+            const isExcluded = l.split(/[^a-z0-9]+/).some(function(t) { return excluded.indexOf(t) !== -1; });
+            if (!isExcluded) {
+                let abs = u;
+                try { abs = new URL(u, location.href).href; } catch(e) {}
+                // The frame's origin is what the video server expects as Referer/Origin.
+                window.MoviepireBridge && window.MoviepireBridge.onStreamFound(abs, location.origin || '');
             }
         }
     }
+    try {
+        const origPlay = HTMLMediaElement.prototype.play;
+        HTMLMediaElement.prototype.play = function() {
+            try { this.muted = true; } catch(e) {}
+            return origPlay.apply(this, arguments);
+        };
+    } catch(e) {}
     const origFetch = window.fetch;
-    window.fetch = function() {
-        try { checkUrl(typeof arguments[0] === 'string' ? arguments[0] : arguments[0]?.url); } catch(e) {}
-        return origFetch.apply(this, arguments);
-    };
+    if (origFetch) {
+        window.fetch = function() {
+            try { checkUrl(typeof arguments[0] === 'string' ? arguments[0] : arguments[0] && arguments[0].url); } catch(e) {}
+            return origFetch.apply(this, arguments);
+        };
+    }
     const origOpen = XMLHttpRequest.prototype.open;
     XMLHttpRequest.prototype.open = function(method, url) {
         try { checkUrl(url); } catch(e) {}
@@ -102,6 +141,7 @@ private const val STREAM_HOOK_JS = """
             window.MoviepireBridge && window.MoviepireBridge.onPageError('Media not found on this server (may not be released yet).');
             return;
         }
+        document.querySelectorAll('video, audio').forEach(function(m) { m.muted = true; });
         document.querySelectorAll('video, source').forEach(function(el) {
             if (el.src && !el.src.startsWith('blob:')) checkUrl(el.src);
         });
@@ -145,6 +185,8 @@ fun configureAdBlockedSnifferWebView(
     onLoadError: (String) -> Unit
 ): SnifferHandle {
     val handle = SnifferHandle(webView)
+    val startedAt = SystemClock.elapsedRealtime()
+    AppLog.i("Looking for stream on $sourceLabel")
     val subtitles = mutableListOf<SubtitleTrack>()
     // Read from WebView network threads, written on the main thread.
     val found = AtomicBoolean(false)
@@ -153,11 +195,16 @@ fun configureAdBlockedSnifferWebView(
     fun reportError(reason: String) {
         if (handle.released || found.get() || errorReported) return
         errorReported = true
+        AppLog.w("Server $sourceLabel failed after ${SystemClock.elapsedRealtime() - startedAt} ms: $reason")
         onLoadError(reason)
     }
 
-    fun emitStream(streamUrl: String, headers: Map<String, String>) {
+    fun emitStream(streamUrl: String, headers: Map<String, String>, via: String) {
         if (handle.released || !found.compareAndSet(false, true)) return
+        AppLog.i(
+            "Stream found on $sourceLabel via $via after ${SystemClock.elapsedRealtime() - startedAt} ms: " +
+                (android.net.Uri.parse(streamUrl).host ?: "?")
+        )
         webView.evaluateJavascript("window.__mpStop && window.__mpStop()", null)
         val mergedHeaders = headers.toMutableMap().apply {
             if (!containsKey("Referer") && !containsKey("referer")) {
@@ -191,10 +238,14 @@ fun configureAdBlockedSnifferWebView(
     webView.addJavascriptInterface(
         object {
             @JavascriptInterface
-            fun onStreamFound(url: String) {
-                if (!AdBlockEngine.shouldBlock(url)) {
-                    webView.post { emitStream(url, emptyMap()) }
-                }
+            fun onStreamFound(url: String, frameOrigin: String?) {
+                if (AdBlockEngine.shouldBlock(url) || StreamUrlFilter.hasExcludedToken(url)) return
+                // Send what the browser would send from that frame, or the server may answer 403.
+                val headers = frameOrigin
+                    ?.takeIf { it.startsWith("http") }
+                    ?.let { mapOf("Referer" to "$it/", "Origin" to it) }
+                    ?: emptyMap()
+                webView.post { emitStream(url, headers, via = "page script") }
             }
 
             @JavascriptInterface
@@ -204,6 +255,12 @@ fun configureAdBlockedSnifferWebView(
         },
         BRIDGE_NAME
     )
+
+    // Run the hook inside every frame, including the cross-origin player iframe.
+    // Older WebView versions without this feature fall back to onPageFinished (main frame only).
+    if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+        WebViewCompat.addDocumentStartJavaScript(webView, STREAM_HOOK_JS, setOf("*"))
+    }
 
     webView.webChromeClient = object : WebChromeClient() {
         override fun onCreateWindow(
@@ -263,7 +320,7 @@ fun configureAdBlockedSnifferWebView(
             }
 
             val lower = reqUrl.lowercase()
-            // Skip heavy visual assets in the 1x1 hidden sniffer WebView to speed up loading on TV
+            // Skip heavy visual assets in the hidden sniffer WebView to speed up loading on TV
             val cleanPath = lower.substringBefore("?")
             if (cleanPath.endsWith(".png") || cleanPath.endsWith(".jpg") || cleanPath.endsWith(".jpeg") ||
                 cleanPath.endsWith(".webp") || cleanPath.endsWith(".gif") || cleanPath.endsWith(".woff2") ||
@@ -280,15 +337,9 @@ fun configureAdBlockedSnifferWebView(
                 }
             }
 
-            val isVideoStream = (lower.contains(".m3u8") || lower.contains(".mp4") || lower.contains("master.txt")) &&
-                !lower.contains("trailer") &&
-                !lower.contains("preview") &&
-                !lower.contains("ads") &&
-                !lower.endsWith(".js")
-
-            if (isVideoStream && !found.get()) {
+            if (!found.get() && StreamUrlFilter.isLikelyStream(reqUrl)) {
                 val headers = request.requestHeaders ?: emptyMap()
-                webView.post { emitStream(reqUrl, headers) }
+                webView.post { emitStream(reqUrl, headers, via = "network request") }
             }
 
             return super.shouldInterceptRequest(view, request)

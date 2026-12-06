@@ -7,6 +7,11 @@ import com.google.gson.annotations.SerializedName
 import com.pokerlanka.mixflix.core.model.MediaType
 import com.pokerlanka.mixflix.core.model.SubtitleTrack
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 import okhttp3.Request
 import java.io.File
@@ -31,6 +36,11 @@ private data class OpenSubRestDto(
     @SerializedName("SubFormat") val subFormat: String? = null
 )
 
+private const val SUBTITLE_FILE_PREFIX = "sub_"
+private const val SUBTITLE_FILE_MAX_AGE_MS = 24L * 60 * 60 * 1000
+private const val MAX_SINHALA_TRACKS = 8
+private const val MAX_PARALLEL_DOWNLOADS = 3
+
 class SubtitleRepository(private val context: Context) {
     private val gson = Gson()
 
@@ -41,12 +51,24 @@ class SubtitleRepository(private val context: Context) {
         season: Int = 1,
         episode: Int = 1
     ): List<SubtitleTrack> = withContext(Dispatchers.IO) {
-        val sinhalaTracks = fetchSinhalaFromOpenSubRest(imdbId, title, mediaType, season, episode)
-        val stremioTracks = fetchFromStremio(imdbId, mediaType, season, episode)
-        (sinhalaTracks + stremioTracks).distinctBy { it.url }
+        deleteOldSubtitleFiles()
+        coroutineScope {
+            // Both sources are independent, so ask them at the same time.
+            val sinhala = async { fetchSinhalaFromOpenSubRest(imdbId, title, mediaType, season, episode) }
+            val stremio = async { fetchFromStremio(imdbId, mediaType, season, episode) }
+            (sinhala.await() + stremio.await()).distinctBy { it.url }
+        }
     }
 
-    private fun fetchSinhalaFromOpenSubRest(
+    /** Downloaded subtitles are only needed while watching; drop ones older than a day. */
+    private fun deleteOldSubtitleFiles() {
+        val cutoff = System.currentTimeMillis() - SUBTITLE_FILE_MAX_AGE_MS
+        context.cacheDir.listFiles { f -> f.name.startsWith(SUBTITLE_FILE_PREFIX) }
+            ?.filter { it.lastModified() < cutoff }
+            ?.forEach { it.delete() }
+    }
+
+    private suspend fun fetchSinhalaFromOpenSubRest(
         imdbId: String?,
         title: String,
         mediaType: MediaType,
@@ -83,16 +105,24 @@ class SubtitleRepository(private val context: Context) {
             }.getOrDefault(emptyList())
 
             if (list.isNotEmpty()) {
-                return list.take(8).mapNotNull { dto ->
-                    val dlUrl = dto.subDownloadLink ?: return@mapNotNull null
-                    val fileName = dto.subFileName?.take(30)?.let { " • $it" }.orEmpty()
-                    // Download & gunzip top Sinhala subtitles to local cache so ExoPlayer reads UTF-8 .srt directly
-                    val localUri = downloadAndGunzip(dlUrl, dto.subFileName ?: "sinhala.srt") ?: return@mapNotNull null
-                    SubtitleTrack(
-                        url = localUri,
-                        label = "සිංහල (Sinhala)$fileName",
-                        language = "si"
-                    )
+                // Download & gunzip top Sinhala subtitles to local cache so ExoPlayer reads UTF-8 .srt
+                // directly. Several at once, but not so many that they slow the video itself.
+                val downloadSlots = Semaphore(MAX_PARALLEL_DOWNLOADS)
+                return coroutineScope {
+                    list.take(MAX_SINHALA_TRACKS).map { dto ->
+                        async {
+                            val dlUrl = dto.subDownloadLink ?: return@async null
+                            val fileName = dto.subFileName?.take(30)?.let { " • $it" }.orEmpty()
+                            val localUri = downloadSlots.withPermit {
+                                downloadAndGunzip(dlUrl, dto.subFileName ?: "sinhala.srt")
+                            } ?: return@async null
+                            SubtitleTrack(
+                                url = localUri,
+                                label = "සිංහල (Sinhala)$fileName",
+                                language = "si"
+                            )
+                        }
+                    }.awaitAll().filterNotNull()
                 }
             }
         }
@@ -108,7 +138,7 @@ class SubtitleRepository(private val context: Context) {
             if (!resp.isSuccessful) return null
             val bytes = resp.body?.bytes() ?: return null
             val safeName = hintName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
-            val outFile = File(context.cacheDir, "sub_${url.hashCode()}_$safeName.srt")
+            val outFile = File(context.cacheDir, "$SUBTITLE_FILE_PREFIX${url.hashCode()}_$safeName.srt")
             if (url.endsWith(".gz", ignoreCase = true) || (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte())) {
                 GZIPInputStream(bytes.inputStream()).use { gis ->
                     outFile.outputStream().use { fos -> gis.copyTo(fos) }

@@ -129,4 +129,7 @@ dependencies {
     implementation(libs.zxing.core)
     implementation(libs.play.services.code.scanner)
     implementation(libs.androidx.tvprovider)
+    implementation(libs.androidx.webkit)
+
+    testImplementation(libs.junit)
 }

@@ -28,7 +28,9 @@ data class UserSettings(
     val savedTvHost: String = "",
     val savedTvPort: Int = 8765,
     val savedTvPin: String = "",
-    val savedTvName: String = ""
+    val savedTvName: String = "",
+    /** Label of the last server that gave a stream, per source name. Tried first next time. */
+    val lastGoodServers: Map<String, String> = emptyMap()
 ) {
     val activeCustomSite: CustomSiteConfig?
         get() = customSites.firstOrNull { it.id == activeCustomSiteId } ?: customSites.firstOrNull()
@@ -50,6 +52,7 @@ class AppSettingsRepository(private val context: Context) {
         val SAVED_TV_PORT = intPreferencesKey("saved_tv_port")
         val SAVED_TV_PIN = stringPreferencesKey("saved_tv_pin")
         val SAVED_TV_NAME = stringPreferencesKey("saved_tv_name")
+        fun lastGoodServer(source: SourceProvider) = stringPreferencesKey("last_good_server_${source.name}")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -73,8 +76,15 @@ class AppSettingsRepository(private val context: Context) {
             savedTvHost = prefs[Keys.SAVED_TV_HOST] ?: "",
             savedTvPort = prefs[Keys.SAVED_TV_PORT] ?: 8765,
             savedTvPin = prefs[Keys.SAVED_TV_PIN] ?: "",
-            savedTvName = prefs[Keys.SAVED_TV_NAME] ?: ""
+            savedTvName = prefs[Keys.SAVED_TV_NAME] ?: "",
+            lastGoodServers = SourceProvider.entries.mapNotNull { src ->
+                prefs[Keys.lastGoodServer(src)]?.let { src.name to it }
+            }.toMap()
         )
+    }
+
+    suspend fun setLastGoodServer(source: SourceProvider, serverLabel: String) {
+        context.dataStore.edit { it[Keys.lastGoodServer(source)] = serverLabel }
     }
 
     suspend fun savePairedTv(host: String, port: Int, pin: String, name: String) {

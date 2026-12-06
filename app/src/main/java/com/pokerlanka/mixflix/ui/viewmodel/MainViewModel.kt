@@ -25,6 +25,7 @@ import com.pokerlanka.mixflix.core.settings.AppSettingsRepository
 import com.pokerlanka.mixflix.core.settings.UserSettings
 import com.pokerlanka.mixflix.core.updater.MixFlixUpdater
 import com.pokerlanka.mixflix.core.updater.UpdateCheckState
+import com.pokerlanka.mixflix.core.util.AppLog
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -56,6 +57,7 @@ data class PlayerSessionState(
     val active: Boolean = false,
     val mediaId: Int = 0,
     val mediaType: MediaType = MediaType.MOVIE,
+    val source: SourceProvider = SourceProvider.FILMPIRE,
     val title: String = "",
     val subtitle: String? = null,
     val posterUrl: String? = null,
@@ -311,13 +313,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 season = season,
                 episode = episode,
                 source = effectiveSource,
-                customSite = effectiveCustom
+                customSite = effectiveCustom,
+                preferredLabel = currentSettings.lastGoodServers[effectiveSource.name]
             )
 
             _playerState.value = PlayerSessionState(
                 active = true,
                 mediaId = mediaId,
                 mediaType = mediaType,
+                source = effectiveSource,
                 title = title,
                 subtitle = subtitle,
                 posterUrl = posterUrl,
@@ -337,8 +341,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // Fetch online Sinhala & English subtitles while the stream is being found.
             subtitleJob?.cancel()
             subtitleJob = viewModelScope.launch {
+                val startedAt = android.os.SystemClock.elapsedRealtime()
                 val imdbId = repo.getImdbId(mediaId, mediaType)
                 val subs = subtitleRepo.fetchSubtitles(imdbId, title, mediaType, season, episode)
+                AppLog.i("Found ${subs.size} online subtitles in ${android.os.SystemClock.elapsedRealtime() - startedAt} ms")
                 val current = _playerState.value
                 if (current.active && current.mediaId == mediaId &&
                     current.season == season && current.episode == episode
@@ -350,11 +356,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun onStreamExtracted(result: StreamResult) {
-        _playerState.value = _playerState.value.copy(
+        val p = _playerState.value
+        _playerState.value = p.copy(
             isLoadingStream = false,
             streamResult = result,
             error = null
         )
+        p.candidateServers.getOrNull(p.selectedServerIndex)?.first?.let { label ->
+            viewModelScope.launch { settingsRepo.setLastGoodServer(p.source, label) }
+        }
     }
 
     fun switchPlayerServer(index: Int, resumePositionMs: Long) {

@@ -121,6 +121,7 @@ import androidx.media3.ui.PlayerView
 import com.pokerlanka.mixflix.core.model.StreamResult
 import com.pokerlanka.mixflix.core.model.SubtitleTrack
 import com.pokerlanka.mixflix.core.network.NetworkModule
+import com.pokerlanka.mixflix.core.util.AppLog
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 
@@ -185,6 +186,8 @@ fun VideoPlayerScreen(
     var appliedDefaultTracks by remember(streamResult) { mutableStateOf(false) }
     var localSubtitles by remember { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
 
+    var seekDragFraction by remember { mutableStateOf<Float?>(null) }
+
     var showQualityMenu by remember { mutableStateOf(false) }
     var showSubtitleMenu by remember { mutableStateOf(false) }
     var showSpeedMenu by remember { mutableStateOf(false) }
@@ -196,19 +199,6 @@ fun VideoPlayerScreen(
     val qualityFocusRequester = remember { FocusRequester() }
     val subtitleFocusRequester = remember { FocusRequester() }
     val nextEpFocusRequester = remember { FocusRequester() }
-
-    val localSubLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            val track = SubtitleTrack(
-                url = uri.toString(),
-                label = "Local Subtitle (.srt/.vtt)",
-                language = "si"
-            )
-            localSubtitles = localSubtitles + track
-        }
-    }
 
     val exoPlayer = remember {
         val okHttpFactory = OkHttpDataSource.Factory(NetworkModule.okHttpClient)
@@ -253,6 +243,19 @@ fun VideoPlayerScreen(
         }
     }
 
+    // A stream that was found but will not play: move on to the next server while there is one.
+    val latestOnPlaybackFailed by rememberUpdatedState<(PlaybackException) -> Unit> { error ->
+        AppLog.w(
+            "Playback failed on ${candidateServers.getOrNull(selectedServerIndex)?.first}: ${error.errorCodeName}",
+            error
+        )
+        if (selectedServerIndex + 1 < candidateServers.size) {
+            advanceOrFail("Playback failed (${error.errorCodeName}).")
+        } else {
+            playerError = "Playback failed (${error.errorCodeName})."
+        }
+    }
+
     DisposableEffect(Unit) {
         val activity = context as? Activity
         val originalOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -284,12 +287,53 @@ fun VideoPlayerScreen(
         if (streamResult == null && allServersFailedError == null) {
             delay(streamTimeoutSeconds.coerceAtLeast(5) * 1000L)
             if (streamResult == null && allServersFailedError == null) {
+                AppLog.w("No stream from ${candidateServers.getOrNull(selectedServerIndex)?.first} within ${streamTimeoutSeconds}s")
                 advanceOrFail("No working video stream found right now. Try increasing timeout in Settings or Retry.")
             }
         }
     }
 
-    LaunchedEffect(streamResult, onlineSubtitles, localSubtitles) {
+    // Subtitles attached to the prepared media. Subtitles that arrive after playback starts
+    // are only attached when the user picks one, so playback is not restarted on its own.
+    var attachedSubtitles by remember { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
+    // Label of a just-attached subtitle, selected once the player reports its tracks.
+    var pendingSubtitleLabel by remember { mutableStateOf<String?>(null) }
+
+    fun prepareStream(stream: StreamResult, subtitles: List<SubtitleTrack>, startAtMs: Long, play: Boolean) {
+        AppLog.i("Preparing video with ${subtitles.size} subtitles at ${startAtMs / 1000}s")
+        preparedStream = stream
+        attachedSubtitles = subtitles
+        val okHttpFactory = OkHttpDataSource.Factory(NetworkModule.okHttpClient)
+            .setDefaultRequestProperties(stream.headers)
+
+        val subtitleConfigs = subtitles.map { sub ->
+            val mime = when {
+                sub.url.lowercase().contains(".vtt") -> MimeTypes.TEXT_VTT
+                else -> MimeTypes.APPLICATION_SUBRIP
+            }
+            Media3Item.SubtitleConfiguration.Builder(Uri.parse(sub.url))
+                .setMimeType(mime)
+                .setLanguage(sub.language)
+                .setLabel(sub.label)
+                .build()
+        }
+
+        val mediaItem = Media3Item.Builder()
+            .setUri(stream.streamUrl)
+            .setSubtitleConfigurations(subtitleConfigs)
+            .build()
+
+        exoPlayer.setMediaSource(
+            DefaultMediaSourceFactory(okHttpFactory).createMediaSource(mediaItem)
+        )
+        exoPlayer.prepare()
+        if (startAtMs > 0L) {
+            exoPlayer.seekTo(startAtMs)
+        }
+        exoPlayer.playWhenReady = play
+    }
+
+    LaunchedEffect(streamResult) {
         if (streamResult == null) {
             // Episode change, server switch or retry: stop the old media so its audio
             // does not keep playing while the next stream is found.
@@ -297,47 +341,42 @@ fun VideoPlayerScreen(
                 exoPlayer.stop()
                 exoPlayer.clearMediaItems()
                 preparedStream = null
+                attachedSubtitles = emptyList()
             }
         } else {
-            // Same stream re-prepared (subtitles changed): keep the live position.
-            // New stream: start where this session asked us to.
-            val resumeAt = if (preparedStream == streamResult && exoPlayer.currentPosition > 0L) {
-                exoPlayer.currentPosition
-            } else {
-                initialPositionMs
-            }
-            preparedStream = streamResult
-            val okHttpFactory = OkHttpDataSource.Factory(NetworkModule.okHttpClient)
-                .setDefaultRequestProperties(streamResult.headers)
+            val subtitles = (localSubtitles + onlineSubtitles + streamResult.subtitles).distinctBy { it.url }
+            prepareStream(streamResult, subtitles, initialPositionMs, play = true)
+        }
+    }
 
-            val allSubs = (localSubtitles + onlineSubtitles + streamResult.subtitles)
-                .distinctBy { it.url }
+    /** Adds one subtitle to the playing video. This re-prepares the media once, at the current position. */
+    fun attachSubtitle(track: SubtitleTrack) {
+        val stream = preparedStream ?: return
+        pendingSubtitleLabel = track.label
+        prepareStream(
+            stream,
+            (attachedSubtitles + track).distinctBy { it.url },
+            exoPlayer.currentPosition,
+            exoPlayer.playWhenReady
+        )
+    }
 
-            val subtitleConfigs = allSubs.map { sub ->
-                val mime = when {
-                    sub.url.lowercase().contains(".vtt") -> MimeTypes.TEXT_VTT
-                    else -> MimeTypes.APPLICATION_SUBRIP
-                }
-                Media3Item.SubtitleConfiguration.Builder(Uri.parse(sub.url))
-                    .setMimeType(mime)
-                    .setLanguage(sub.language)
-                    .setLabel(sub.label)
-                    .build()
-            }
+    // Found or loaded, but not attached to the video yet.
+    val pendingSubtitles = (localSubtitles + onlineSubtitles)
+        .distinctBy { it.url }
+        .filter { candidate -> attachedSubtitles.none { it.url == candidate.url } }
 
-            val mediaItem = Media3Item.Builder()
-                .setUri(streamResult.streamUrl)
-                .setSubtitleConfigurations(subtitleConfigs)
-                .build()
-
-            exoPlayer.setMediaSource(
-                DefaultMediaSourceFactory(okHttpFactory).createMediaSource(mediaItem)
+    val localSubLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val track = SubtitleTrack(
+                url = uri.toString(),
+                label = "Local Subtitle (.srt/.vtt)",
+                language = "si"
             )
-            exoPlayer.prepare()
-            if (resumeAt > 0L) {
-                exoPlayer.seekTo(resumeAt)
-            }
-            exoPlayer.playWhenReady = true
+            localSubtitles = localSubtitles + track
+            attachSubtitle(track)
         }
     }
 
@@ -372,6 +411,19 @@ fun VideoPlayerScreen(
         qualityOptions = qList.sortedByDescending { it.height }
         subtitleOptions = sList
         selectedSubtitleIdx = activeSub
+
+        pendingSubtitleLabel?.let { wanted ->
+            val matchIdx = sList.indexOfFirst { it.label == wanted }
+            if (matchIdx >= 0) {
+                pendingSubtitleLabel = null
+                val opt = sList[matchIdx]
+                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    .setOverrideForType(TrackSelectionOverride(tracks.groups[opt.groupIndex].mediaTrackGroup, opt.trackIndex))
+                    .build()
+                selectedSubtitleIdx = matchIdx
+            }
+        }
 
         if (!appliedDefaultTracks && (qList.isNotEmpty() || sList.isNotEmpty())) {
             appliedDefaultTracks = true
@@ -439,7 +491,7 @@ fun VideoPlayerScreen(
 
             override fun onPlayerError(error: PlaybackException) {
                 isBuffering = false
-                playerError = "Playback failed (${error.errorCodeName})."
+                latestOnPlaybackFailed(error)
             }
         }
         exoPlayer.addListener(listener)
@@ -642,13 +694,31 @@ fun VideoPlayerScreen(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     CircularProgressIndicator(color = Color(0xFFE50914))
                     Spacer(modifier = Modifier.height(12.dp))
-                    Text(
-                        text = if (streamResult == null) {
-                            "Finding working stream (${selectedServerIndex + 1}/${candidateServers.size})..."
-                        } else "Buffering...",
-                        color = Color.White,
-                        fontSize = 14.sp
-                    )
+                    if (streamResult == null) {
+                        val serverName = candidateServers.getOrNull(selectedServerIndex)?.first.orEmpty()
+                        Text(
+                            text = "Finding stream on $serverName (${selectedServerIndex + 1}/${candidateServers.size})…",
+                            color = Color.White,
+                            fontSize = 14.sp
+                        )
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                            if (selectedServerIndex + 1 < candidateServers.size) {
+                                FocusablePlayerPill(onClick = {
+                                    latestOnSwitchServer(selectedServerIndex + 1, resumePositionForSwitch())
+                                }) {
+                                    Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("Try next server", color = Color.White, fontSize = 13.sp)
+                                }
+                            }
+                            FocusablePlayerPill(onClick = onBack) {
+                                Text("Cancel", color = Color.White, fontSize = 13.sp)
+                            }
+                        }
+                    } else {
+                        Text(text = "Buffering...", color = Color.White, fontSize = 14.sp)
+                    }
                 }
             }
         }
@@ -797,8 +867,12 @@ fun VideoPlayerScreen(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(formatTime(currentPos), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
-                                val progress = if (duration > 0L) (currentPos.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
+                                // While dragging, only the bar moves; the player seeks once when the finger lifts.
+                                val dragFraction = seekDragFraction
+                                val shownPos = if (dragFraction != null) (dragFraction * duration).toLong() else currentPos
+                                Text(formatTime(shownPos), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                val progress = dragFraction
+                                    ?: if (duration > 0L) (currentPos.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
                                 BoxWithConstraints(
                                     modifier = Modifier
                                         .weight(1f)
@@ -813,11 +887,20 @@ fun VideoPlayerScreen(
                                             }
                                         }
                                         .pointerInput(duration) {
-                                            detectHorizontalDragGestures { change, _ ->
+                                            fun fractionAt(x: Float) = (x / size.width.toFloat()).coerceIn(0f, 1f)
+                                            detectHorizontalDragGestures(
+                                                onDragStart = { offset ->
+                                                    if (duration > 0L && size.width > 0) seekDragFraction = fractionAt(offset.x)
+                                                },
+                                                onDragEnd = {
+                                                    seekDragFraction?.let { exoPlayer.seekTo((it * duration).toLong()) }
+                                                    seekDragFraction = null
+                                                },
+                                                onDragCancel = { seekDragFraction = null }
+                                            ) { change, _ ->
                                                 change.consume()
                                                 if (duration > 0L && size.width > 0) {
-                                                    val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
-                                                    exoPlayer.seekTo((frac * duration).toLong())
+                                                    seekDragFraction = fractionAt(change.position.x)
                                                 }
                                             }
                                         },
@@ -905,7 +988,7 @@ fun VideoPlayerScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(Modifier.width(5.dp))
-                                    val subCount = maxOf(subtitleOptions.size, onlineSubtitles.size + localSubtitles.size)
+                                    val subCount = subtitleOptions.size + pendingSubtitles.size
                                     Text("Subtitles ($subCount)", color = Color.White, fontSize = 12.sp)
                                 }
                                 if (hasNextEpisode) {
@@ -976,7 +1059,8 @@ fun VideoPlayerScreen(
         if (showSubtitleMenu) {
             TrackPickerOverlay(
                 title = "Subtitles (Sinhala / English)",
-                items = listOf("Off") + subtitleOptions.map { it.label },
+                items = listOf("Off") + subtitleOptions.map { it.label } +
+                    pendingSubtitles.map { "${it.label} (tap to load)" },
                 selectedIndex = if (selectedSubtitleIdx < 0) 0 else selectedSubtitleIdx + 1,
                 extraActionLabel = "Load .SRT / .VTT from Phone",
                 onExtraAction = {
@@ -984,6 +1068,12 @@ fun VideoPlayerScreen(
                     localSubLauncher.launch(arrayOf("*/*"))
                 },
                 onSelect = { idx ->
+                    val pendingIdx = idx - 1 - subtitleOptions.size
+                    if (pendingIdx >= 0) {
+                        pendingSubtitles.getOrNull(pendingIdx)?.let { attachSubtitle(it) }
+                        showSubtitleMenu = false
+                        return@TrackPickerOverlay
+                    }
                     val builder = exoPlayer.trackSelectionParameters.buildUpon()
                     if (idx == 0) {
                         selectedSubtitleIdx = -1
