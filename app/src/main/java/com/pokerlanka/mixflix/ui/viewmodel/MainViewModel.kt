@@ -115,8 +115,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _playerState = MutableStateFlow(PlayerSessionState())
     val playerState: StateFlow<PlayerSessionState> = _playerState.asStateFlow()
 
-    private var extractJob: Job? = null
     private var searchJob: Job? = null
+    private var subtitleJob: Job? = null
+
+    /** The session that was just closed, so the player's final position can still be saved. */
+    private var lastClosedSession: PlayerSessionState? = null
 
     init {
         loadHome()
@@ -285,7 +288,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         resumePositionMs: Long? = null,
         preloadedStream: StreamResult? = null
     ) {
-        extractJob?.cancel()
+        subtitleJob?.cancel()
+        lastClosedSession = null
         viewModelScope.launch {
             val savedPos = resumePositionMs ?: run {
                 val history = db.watchHistoryDao().getByKey("${mediaType.apiPath}_$mediaId")
@@ -330,12 +334,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             tvRemoteServer?.broadcastStatus(title, true)
 
-            // Fetch online Sinhala & English subtitles in parallel
-            viewModelScope.launch {
+            // Fetch online Sinhala & English subtitles while the stream is being found.
+            subtitleJob?.cancel()
+            subtitleJob = viewModelScope.launch {
                 val imdbId = repo.getImdbId(mediaId, mediaType)
                 val subs = subtitleRepo.fetchSubtitles(imdbId, title, mediaType, season, episode)
-                if (_playerState.value.active && _playerState.value.mediaId == mediaId) {
-                    _playerState.value = _playerState.value.copy(onlineSubtitles = subs)
+                val current = _playerState.value
+                if (current.active && current.mediaId == mediaId &&
+                    current.season == season && current.episode == episode
+                ) {
+                    _playerState.value = current.copy(onlineSubtitles = subs)
                 }
             }
         }
@@ -349,11 +357,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun switchPlayerServer(index: Int) {
+    fun switchPlayerServer(index: Int, resumePositionMs: Long) {
         val p = _playerState.value
         if (index !in p.candidateServers.indices) return
         _playerState.value = p.copy(
             selectedServerIndex = index,
+            initialPositionMs = resumePositionMs,
             streamResult = null,
             isLoadingStream = true,
             error = null
@@ -416,7 +425,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun saveProgress(positionMs: Long, durationMs: Long) {
-        val p = _playerState.value
+        val p = _playerState.value.takeIf { it.active } ?: lastClosedSession ?: return
         if (p.mediaId <= 0 || durationMs <= 0L) return
         viewModelScope.launch {
             db.watchHistoryDao().upsert(
@@ -438,7 +447,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun closePlayer() {
-        extractJob?.cancel()
+        subtitleJob?.cancel()
+        _playerState.value.takeIf { it.active }?.let { lastClosedSession = it }
         _playerState.value = PlayerSessionState(active = false)
         tvRemoteServer?.broadcastStatus(null, false)
     }

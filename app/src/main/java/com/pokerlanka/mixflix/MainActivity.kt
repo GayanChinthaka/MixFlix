@@ -178,7 +178,7 @@ private fun MoviepireRoot(
             hasPairedTv = !pairedTvName.isNullOrBlank(),
             remoteControlEvents = viewModel.tvRemoteServer?.controlRequests,
             onStreamExtracted = { viewModel.onStreamExtracted(it) },
-            onSwitchServer = { viewModel.switchPlayerServer(it) },
+            onSwitchServer = { index, resumeAt -> viewModel.switchPlayerServer(index, resumeAt) },
             onCastToTv = { pos ->
                 val sent = viewModel.castActivePlayerToTv(pos)
                 Toast.makeText(

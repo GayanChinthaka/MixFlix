@@ -14,6 +14,7 @@ import com.pokerlanka.mixflix.core.model.MediaType
 import com.pokerlanka.mixflix.core.model.SourceProvider
 import com.pokerlanka.mixflix.core.model.StreamResult
 import com.pokerlanka.mixflix.core.model.SubtitleTrack
+import java.util.concurrent.atomic.AtomicBoolean
 
 object EmbedUrlBuilder {
 
@@ -94,10 +95,12 @@ private const val STREAM_HOOK_JS = """
         try { checkUrl(url); } catch(e) {}
         return origOpen.apply(this, arguments);
     };
-    setInterval(function() {
+    const timer = setInterval(function() {
         const bodyText = (document.body && document.body.innerText || '').trim();
         if (/media not found|video not found|not available|404 not found/i.test(bodyText) && bodyText.length < 200) {
+            clearInterval(timer);
             window.MoviepireBridge && window.MoviepireBridge.onPageError('Media not found on this server (may not be released yet).');
+            return;
         }
         document.querySelectorAll('video, source').forEach(function(el) {
             if (el.src && !el.src.startsWith('blob:')) checkUrl(el.src);
@@ -105,8 +108,33 @@ private const val STREAM_HOOK_JS = """
         const btn = document.querySelector('button[class*="play"], .jw-icon-display, .vjs-big-play-button, #play, .play-btn');
         if (btn) btn.click();
     }, 1200);
+    window.__mpStop = function() { clearInterval(timer); };
 })();
 """
+
+private const val BRIDGE_NAME = "MoviepireBridge"
+
+/**
+ * Owns one sniffer WebView. Call [release] when the WebView leaves the screen so its
+ * page, timers and renderer resources are freed and no late callbacks fire.
+ */
+class SnifferHandle internal constructor(private val webView: WebView) {
+    @Volatile
+    internal var released = false
+        private set
+
+    fun release() {
+        if (released) return
+        released = true
+        webView.stopLoading()
+        webView.evaluateJavascript("window.__mpStop && window.__mpStop()", null)
+        webView.removeJavascriptInterface(BRIDGE_NAME)
+        webView.webChromeClient = null
+        webView.webViewClient = WebViewClient()
+        webView.loadUrl("about:blank")
+        webView.destroy()
+    }
+}
 
 @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
 fun configureAdBlockedSnifferWebView(
@@ -115,13 +143,22 @@ fun configureAdBlockedSnifferWebView(
     sourceLabel: String,
     onStreamDetected: (StreamResult) -> Unit,
     onLoadError: (String) -> Unit
-) {
+): SnifferHandle {
+    val handle = SnifferHandle(webView)
     val subtitles = mutableListOf<SubtitleTrack>()
-    var found = false
+    // Read from WebView network threads, written on the main thread.
+    val found = AtomicBoolean(false)
+    var errorReported = false
+
+    fun reportError(reason: String) {
+        if (handle.released || found.get() || errorReported) return
+        errorReported = true
+        onLoadError(reason)
+    }
 
     fun emitStream(streamUrl: String, headers: Map<String, String>) {
-        if (found) return
-        found = true
+        if (handle.released || !found.compareAndSet(false, true)) return
+        webView.evaluateJavascript("window.__mpStop && window.__mpStop()", null)
         val mergedHeaders = headers.toMutableMap().apply {
             if (!containsKey("Referer") && !containsKey("referer")) {
                 put("Referer", targetUrl)
@@ -162,10 +199,10 @@ fun configureAdBlockedSnifferWebView(
 
             @JavascriptInterface
             fun onPageError(reason: String) {
-                webView.post { onLoadError(reason) }
+                webView.post { reportError(reason) }
             }
         },
-        "MoviepireBridge"
+        BRIDGE_NAME
     )
 
     webView.webChromeClient = object : WebChromeClient() {
@@ -205,7 +242,7 @@ fun configureAdBlockedSnifferWebView(
             error: android.webkit.WebResourceError?
         ) {
             if (request?.isForMainFrame == true) {
-                onLoadError(error?.description?.toString() ?: "Network error")
+                reportError(error?.description?.toString() ?: "Network error")
             }
         }
 
@@ -215,7 +252,7 @@ fun configureAdBlockedSnifferWebView(
             errorResponse: WebResourceResponse?
         ) {
             if (request?.isForMainFrame == true && (errorResponse?.statusCode ?: 200) >= 400) {
-                onLoadError("$sourceLabel returned HTTP ${errorResponse?.statusCode}")
+                reportError("$sourceLabel returned HTTP ${errorResponse?.statusCode}")
             }
         }
 
@@ -249,7 +286,7 @@ fun configureAdBlockedSnifferWebView(
                 !lower.contains("ads") &&
                 !lower.endsWith(".js")
 
-            if (isVideoStream && !found) {
+            if (isVideoStream && !found.get()) {
                 val headers = request.requestHeaders ?: emptyMap()
                 webView.post { emitStream(reqUrl, headers) }
             }
@@ -259,4 +296,5 @@ fun configureAdBlockedSnifferWebView(
     }
 
     webView.loadUrl(targetUrl)
+    return handle
 }

@@ -75,6 +75,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -89,6 +90,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -96,6 +98,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem as Media3Item
 import androidx.media3.common.MimeTypes
@@ -114,6 +123,8 @@ import com.pokerlanka.mixflix.core.model.SubtitleTrack
 import com.pokerlanka.mixflix.core.network.NetworkModule
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
+
+private const val PROGRESS_SAVE_INTERVAL_MS = 10_000L
 
 private data class VideoQualityOption(
     val label: String,
@@ -148,7 +159,7 @@ fun VideoPlayerScreen(
     hasPairedTv: Boolean = false,
     remoteControlEvents: SharedFlow<String>? = null,
     onStreamExtracted: (StreamResult) -> Unit,
-    onSwitchServer: (Int) -> Unit,
+    onSwitchServer: (index: Int, resumePositionMs: Long) -> Unit,
     onCastToTv: (Long) -> Unit = {},
     onProgressUpdate: (positionMs: Long, durationMs: Long) -> Unit,
     onNextEpisode: () -> Unit,
@@ -199,9 +210,44 @@ fun VideoPlayerScreen(
         }
     }
 
+    val exoPlayer = remember {
+        val okHttpFactory = OkHttpDataSource.Factory(NetworkModule.okHttpClient)
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(okHttpFactory))
+            .setAudioAttributes(
+                AudioAttributes.Builder()
+                    .setUsage(C.USAGE_MEDIA)
+                    .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                    .build(),
+                /* handleAudioFocus = */ true
+            )
+            .setHandleAudioBecomingNoisy(true)
+            .setWakeMode(C.WAKE_MODE_NETWORK)
+            .build()
+    }
+
+    // Callbacks can change between recompositions; long-running effects read the latest ones.
+    val latestOnProgressUpdate by rememberUpdatedState(onProgressUpdate)
+    val latestOnSwitchServer by rememberUpdatedState(onSwitchServer)
+    // The stream the player is currently prepared with; null when nothing is loaded.
+    var preparedStream by remember { mutableStateOf<StreamResult?>(null) }
+
+    fun saveProgressNow() {
+        val dur = exoPlayer.duration
+        if (preparedStream != null && dur > 0L) {
+            latestOnProgressUpdate(exoPlayer.currentPosition.coerceAtLeast(0L), dur)
+        }
+    }
+
+    // Where to resume if we move to another server: the live position once playback has
+    // started, otherwise the position this session was opened with.
+    fun resumePositionForSwitch(): Long =
+        if (preparedStream != null && exoPlayer.currentPosition > 0L) exoPlayer.currentPosition
+        else initialPositionMs
+
     fun advanceOrFail(reason: String) {
         if (selectedServerIndex + 1 < candidateServers.size) {
-            onSwitchServer(selectedServerIndex + 1)
+            latestOnSwitchServer(selectedServerIndex + 1, resumePositionForSwitch())
         } else {
             allServersFailedError = reason
         }
@@ -211,9 +257,26 @@ fun VideoPlayerScreen(
         val activity = context as? Activity
         val originalOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
         activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        val insetsController = activity?.window?.let { WindowCompat.getInsetsController(it, it.decorView) }
+        insetsController?.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+        insetsController?.hide(WindowInsetsCompat.Type.systemBars())
         onDispose {
+            insetsController?.show(WindowInsetsCompat.Type.systemBars())
             activity?.requestedOrientation = originalOrientation
         }
+    }
+
+    // Pause and save when the app leaves the screen (Home, screen off, PiP window closed).
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, exoPlayer) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP) {
+                saveProgressNow()
+                exoPlayer.pause()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
     // Auto-failover if stream URL isn't found within configured timeout
@@ -226,16 +289,24 @@ fun VideoPlayerScreen(
         }
     }
 
-    val exoPlayer = remember {
-        val okHttpFactory = OkHttpDataSource.Factory(NetworkModule.okHttpClient)
-        ExoPlayer.Builder(context)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(okHttpFactory))
-            .build()
-    }
-
     LaunchedEffect(streamResult, onlineSubtitles, localSubtitles) {
-        if (streamResult != null) {
-            val resumeAt = if (exoPlayer.currentPosition > 0L) exoPlayer.currentPosition else initialPositionMs
+        if (streamResult == null) {
+            // Episode change, server switch or retry: stop the old media so its audio
+            // does not keep playing while the next stream is found.
+            if (preparedStream != null) {
+                exoPlayer.stop()
+                exoPlayer.clearMediaItems()
+                preparedStream = null
+            }
+        } else {
+            // Same stream re-prepared (subtitles changed): keep the live position.
+            // New stream: start where this session asked us to.
+            val resumeAt = if (preparedStream == streamResult && exoPlayer.currentPosition > 0L) {
+                exoPlayer.currentPosition
+            } else {
+                initialPositionMs
+            }
+            preparedStream = streamResult
             val okHttpFactory = OkHttpDataSource.Factory(NetworkModule.okHttpClient)
                 .setDefaultRequestProperties(streamResult.headers)
 
@@ -346,6 +417,9 @@ fun VideoPlayerScreen(
                 isPlaying = playing
                 if (playing) {
                     isBuffering = false
+                } else if (!exoPlayer.playWhenReady) {
+                    // User paused: save where they stopped.
+                    saveProgressNow()
                 }
             }
 
@@ -370,21 +444,33 @@ fun VideoPlayerScreen(
         }
         exoPlayer.addListener(listener)
         onDispose {
-            onProgressUpdate(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+            saveProgressNow()
             exoPlayer.removeListener(listener)
             exoPlayer.release()
         }
     }
 
+    // UI position refresh every 500 ms; database save only every 10 s while playing.
     LaunchedEffect(exoPlayer) {
+        var lastSavedAt = 0L
         while (true) {
             currentPos = exoPlayer.currentPosition.coerceAtLeast(0L)
             duration = exoPlayer.duration.coerceAtLeast(0L)
-            if (duration > 0L) {
-                onProgressUpdate(currentPos, duration)
+            val now = android.os.SystemClock.elapsedRealtime()
+            if (exoPlayer.isPlaying && now - lastSavedAt >= PROGRESS_SAVE_INTERVAL_MS) {
+                saveProgressNow()
+                lastSavedAt = now
             }
             delay(500L)
         }
+    }
+
+    // Keep the screen (and the Android TV screensaver) off while video plays, loads or buffers.
+    val hostView = LocalView.current
+    val keepScreenAwake = streamResult == null || isPlaying || isBuffering
+    DisposableEffect(hostView, keepScreenAwake) {
+        hostView.keepScreenOn = keepScreenAwake
+        onDispose { hostView.keepScreenOn = false }
     }
 
     LaunchedEffect(showControls, isPlaying, showQualityMenu, showSubtitleMenu, showSpeedMenu) {
@@ -502,7 +588,7 @@ fun VideoPlayerScreen(
                     factory = { ctx ->
                         WebView(ctx).apply {
                             layoutParams = FrameLayout.LayoutParams(1, 1)
-                            configureAdBlockedSnifferWebView(
+                            tag = configureAdBlockedSnifferWebView(
                                 webView = this,
                                 targetUrl = activeServer.second,
                                 sourceLabel = activeServer.first,
@@ -511,6 +597,7 @@ fun VideoPlayerScreen(
                             )
                         }
                     },
+                    onRelease = { webView -> (webView.tag as? SnifferHandle)?.release() },
                     modifier = Modifier.size(1.dp)
                 )
             }
@@ -823,7 +910,10 @@ fun VideoPlayerScreen(
                                 }
                                 if (hasNextEpisode) {
                                     FocusablePlayerPill(
-                                        onClick = onNextEpisode,
+                                        onClick = {
+                                            saveProgressNow()
+                                            onNextEpisode()
+                                        },
                                         modifier = Modifier
                                             .focusRequester(nextEpFocusRequester)
                                             .focusProperties {
@@ -945,10 +1035,11 @@ fun VideoPlayerScreen(
                                 .onFocusChanged { retryFocused = it.isFocused }
                                 .focusable()
                                 .clickable {
+                                    val resumeAt = resumePositionForSwitch()
                                     allServersFailedError = null
                                     playerError = null
                                     retryNonce++
-                                    onSwitchServer(0)
+                                    onSwitchServer(0, resumeAt)
                                 }
                         ) {
                             Text(
