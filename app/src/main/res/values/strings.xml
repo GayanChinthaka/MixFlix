@@ -83,6 +83,11 @@
     <string name="remote_forward">Forward</string>
     <string name="remote_stop">Stop</string>
 
+    <!-- TV pairing replies, shown on the phone -->
+    <string name="pair_ok">Paired with %1$s</string>
+    <string name="pair_invalid_pin">Wrong PIN. Check the 6-digit code shown on the TV.</string>
+    <string name="pair_locked">Too many wrong PINs. Wait a minute, then try again.</string>
+
     <!-- Remote play request without a title -->
     <string name="remote_untitled">Title #%1$d</string>
 </resources>

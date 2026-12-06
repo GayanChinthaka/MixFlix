@@ -28,6 +28,13 @@ android {
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
+    // TMDB catalogue key: kept out of git. Read from local.properties, or from the
+    // TMDB_API_KEY environment variable (a GitHub secret on CI).
+    val tmdbApiKey = localProperties.getProperty("TMDB_API_KEY") ?: System.getenv("TMDB_API_KEY") ?: ""
+    defaultConfig {
+        buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
+    }
+
     val releaseKeystoreFile = file("keystore/release.keystore")
     val releaseStorePassword = localProperties.getProperty("STORE_PASSWORD") ?: System.getenv("STORE_PASSWORD")
     val releaseKeyAlias = localProperties.getProperty("KEY_ALIAS") ?: System.getenv("KEY_ALIAS")
@@ -82,6 +89,19 @@ android {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "/META-INF/INDEX.LIST"
             excludes += "/META-INF/io.netty.versions.properties"
+        }
+    }
+}
+
+// A release build without the TMDB key would show "service not available" everywhere.
+tasks.matching { it.name == "preReleaseBuild" }.configureEach {
+    doFirst {
+        val key = localProperties.getProperty("TMDB_API_KEY") ?: System.getenv("TMDB_API_KEY")
+        if (key.isNullOrBlank()) {
+            throw GradleException(
+                "TMDB_API_KEY is missing. Add TMDB_API_KEY=<your key> to local.properties, " +
+                    "or set the TMDB_API_KEY environment variable (GitHub secret on CI)."
+            )
         }
     }
 }

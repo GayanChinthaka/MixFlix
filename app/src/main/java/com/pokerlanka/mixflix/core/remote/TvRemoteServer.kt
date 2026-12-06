@@ -14,6 +14,7 @@ import io.ktor.server.engine.embeddedServer
 import io.ktor.server.routing.routing
 import io.ktor.server.websocket.WebSockets
 import io.ktor.server.websocket.webSocket
+import io.ktor.websocket.CloseReason
 import io.ktor.websocket.Frame
 import io.ktor.websocket.WebSocketSession
 import io.ktor.websocket.close
@@ -51,6 +52,7 @@ class TvRemoteServer(private val context: Context) {
     private var nsdManager: NsdManager? = null
     private var registrationListener: NsdManager.RegistrationListener? = null
     private val sessions = CopyOnWriteArraySet<WebSocketSession>()
+    private val pairingGuard = PairingGuard()
 
     val pairingPin: String = run {
         val prefs = context.getSharedPreferences("mixflix_tv_prefs", Context.MODE_PRIVATE)
@@ -83,6 +85,7 @@ class TvRemoteServer(private val context: Context) {
             routing {
                 webSocket("/ws") {
                     var isPaired = false
+                    var wrongPinsHere = 0
                     sessions.add(this)
                     _connectedClients.value = sessions.size
                     try {
@@ -94,7 +97,10 @@ class TvRemoteServer(private val context: Context) {
 
                             when (cmd.action) {
                                 "PAIR" -> {
-                                    if (cmd.pin == pairingPin) {
+                                    if (pairingGuard.isLocked()) {
+                                        sendPairFail(context.getString(R.string.pair_locked))
+                                    } else if (cmd.pin == pairingPin) {
+                                        pairingGuard.recordSuccess()
                                         isPaired = true
                                         send(
                                             Frame.Text(
@@ -102,22 +108,20 @@ class TvRemoteServer(private val context: Context) {
                                                     RemoteResponse(
                                                         type = "PAIR_OK",
                                                         tvName = tvDisplayName,
-                                                        message = "Paired with $tvDisplayName"
+                                                        message = context.getString(R.string.pair_ok, tvDisplayName)
                                                     )
                                                 )
                                             )
                                         )
                                     } else {
-                                        send(
-                                            Frame.Text(
-                                                gson.toJson(
-                                                    RemoteResponse(
-                                                        type = "PAIR_FAIL",
-                                                        message = "Invalid PIN"
-                                                    )
-                                                )
-                                            )
-                                        )
+                                        pairingGuard.recordFailure()
+                                        wrongPinsHere++
+                                        AppLog.w("Wrong pairing PIN ($wrongPinsHere on this connection)")
+                                        sendPairFail(context.getString(R.string.pair_invalid_pin))
+                                        if (wrongPinsHere >= PairingGuard.PER_CONNECTION_LIMIT) {
+                                            close(CloseReason(CloseReason.Codes.VIOLATED_POLICY, "Too many wrong PINs"))
+                                            return@webSocket
+                                        }
                                     }
                                 }
                                 "PLAY_MEDIA" -> {
@@ -165,6 +169,10 @@ class TvRemoteServer(private val context: Context) {
         }.start(wait = false)
 
         registerNsdService()
+    }
+
+    private suspend fun WebSocketSession.sendPairFail(message: String) {
+        send(Frame.Text(gson.toJson(RemoteResponse(type = "PAIR_FAIL", message = message))))
     }
 
     fun broadcastStatus(playingTitle: String?, isPlaying: Boolean) {

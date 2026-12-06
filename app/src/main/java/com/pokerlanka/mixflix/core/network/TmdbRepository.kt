@@ -22,7 +22,8 @@ import java.io.File
 import java.util.concurrent.TimeUnit
 
 private const val TMDB_BASE_URL = "https://api.themoviedb.org/3/"
-private const val TMDB_API_KEY = "90b2cae8d7161e8ba0f3836240d7d352"
+// Set TMDB_API_KEY in local.properties (or as an environment variable on CI).
+private val TMDB_API_KEY: String = com.pokerlanka.mixflix.BuildConfig.TMDB_API_KEY
 private const val IMAGE_BASE = "https://image.tmdb.org/t/p/"
 private const val TMDB_HTTP_CACHE_BYTES = 20L * 1024 * 1024
 private const val TMDB_CACHE_MAX_AGE_SECONDS = 600

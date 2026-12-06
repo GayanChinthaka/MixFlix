@@ -89,6 +89,7 @@ jobs:
 
       - name: Build Release & Debug APKs
         env:
+          TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
