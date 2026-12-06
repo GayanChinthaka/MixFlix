@@ -144,6 +144,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else {
             phoneRemoteClient?.startDiscovery()
+            // Auto-reconnect to previously paired TV on app launch
+            viewModelScope.launch {
+                val s = settingsRepo.settingsFlow.stateIn(viewModelScope).value
+                if (s.savedTvHost.isNotBlank() && s.savedTvPin.length == 6) {
+                    phoneRemoteClient?.connectAndPair(s.savedTvHost, s.savedTvPort, s.savedTvPin)
+                }
+            }
         }
     }
 
@@ -165,8 +172,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     popularTv = popularT,
                     topRatedMovies = topRatedM
                 )
-            }.onSuccess {
+                }.onSuccess {
                 _homeState.value = it
+                if (isTvDevice) {
+                    com.pokerlanka.mixflix.core.tv.TvHomeChannelsManager.publishChannels(
+                        context = getApplication(),
+                        continueWatching = watchHistory.value,
+                        trendingMovies = it.trendingMovies,
+                        trendingTv = it.trendingTv
+                    )
+                }
             }.onFailure { err ->
                 _homeState.value = _homeState.value.copy(
                     isLoading = false,
@@ -402,7 +417,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun saveProgress(positionMs: Long, durationMs: Long) {
         val p = _playerState.value
-        if (!p.active || durationMs <= 0L) return
+        if (p.mediaId <= 0 || durationMs <= 0L) return
         viewModelScope.launch {
             db.watchHistoryDao().upsert(
                 WatchHistoryEntity(
@@ -455,6 +470,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setPipEnabled(enabled: Boolean) = viewModelScope.launch { settingsRepo.setPipEnabled(enabled) }
     fun setStreamTimeoutSeconds(seconds: Int) = viewModelScope.launch { settingsRepo.setStreamTimeoutSeconds(seconds) }
     fun disconnectTvClients() { tvRemoteServer?.disconnectAll() }
+
+    fun pairWithTv(host: String, port: Int, pin: String) {
+        phoneRemoteClient?.connectAndPair(host, port, pin)
+        viewModelScope.launch {
+            kotlinx.coroutines.delay(1500)
+            val tvName = phoneRemoteClient?.pairedTvName?.value
+            if (!tvName.isNullOrBlank()) {
+                settingsRepo.savePairedTv(host, port, pin, tvName)
+            }
+        }
+    }
+
+    fun disconnectFromTv() {
+        phoneRemoteClient?.disconnect()
+        viewModelScope.launch { settingsRepo.clearPairedTv() }
+    }
     fun addCustomSite(name: String, url: String) = viewModelScope.launch { settingsRepo.addCustomSite(name, url) }
     fun selectCustomSite(id: String) = viewModelScope.launch { settingsRepo.selectCustomSite(id) }
     fun removeCustomSite(id: String) = viewModelScope.launch { settingsRepo.removeCustomSite(id) }

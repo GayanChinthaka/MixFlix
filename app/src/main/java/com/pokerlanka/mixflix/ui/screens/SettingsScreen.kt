@@ -586,9 +586,8 @@ private fun ConnectDeviceSubScreen(
     onDisconnectAllPhones: () -> Unit
 ) {
     val context = LocalContext.current
-    var manualHost by remember { mutableStateOf("") }
     var pinInput by remember { mutableStateOf("") }
-    var selectedTv by remember { mutableStateOf<DiscoveredTv?>(null) }
+    var selectedTv by remember(discoveredTvs) { mutableStateOf(discoveredTvs.firstOrNull()) }
     var scanError by remember { mutableStateOf<String?>(null) }
 
     SubScreenScaffold(title = "Connect Device", onBack = onBack) {
@@ -690,7 +689,7 @@ private fun ConnectDeviceSubScreen(
 
                             if (discoveredTvs.isEmpty()) {
                                 Text(
-                                    "Scanning for MixFlix TVs... You can also enter your TV's IP address below.",
+                                    "Scanning for MixFlix TVs on your Wi-Fi... Make sure MixFlix is open on your TV.",
                                     color = Color.Gray,
                                     fontSize = 12.sp
                                 )
@@ -699,19 +698,13 @@ private fun ConnectDeviceSubScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clickable {
-                                                selectedTv = tv
-                                                manualHost = tv.host
-                                            }
+                                            .clickable { selectedTv = tv }
                                             .padding(vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         RadioButton(
                                             selected = selectedTv?.deviceId == tv.deviceId,
-                                            onClick = {
-                                                selectedTv = tv
-                                                manualHost = tv.host
-                                            },
+                                            onClick = { selectedTv = tv },
                                             colors = RadioButtonDefaults.colors(selectedColor = MoviepireRed)
                                         )
                                         Column {
@@ -738,7 +731,6 @@ private fun ConnectDeviceSubScreen(
                                             val port = uri?.getQueryParameter("port")?.toIntOrNull() ?: TvRemoteServer.DEFAULT_PORT
                                             val pin = uri?.getQueryParameter("pin").orEmpty()
                                             if (host.isNotBlank() && pin.length == 6) {
-                                                manualHost = host
                                                 pinInput = pin
                                                 onPairTv(host, port, pin)
                                             } else {
@@ -759,15 +751,6 @@ private fun ConnectDeviceSubScreen(
                                 Spacer(Modifier.height(6.dp))
                                 Text(scanError!!, color = MoviepireRed, fontSize = 12.sp)
                             }
-                            Spacer(Modifier.height(10.dp))
-                            OutlinedTextField(
-                                value = manualHost,
-                                onValueChange = { manualHost = it },
-                                placeholder = { Text("TV IP Address (e.g. 192.168.1.50)", color = Color.Gray) },
-                                singleLine = true,
-                                colors = textFieldColors(),
-                                modifier = Modifier.fillMaxWidth()
-                            )
                             Spacer(Modifier.height(12.dp))
                             Text("Enter 6-Digit Pairing Code", color = Color.LightGray, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(8.dp))
@@ -776,10 +759,9 @@ private fun ConnectDeviceSubScreen(
                                 onPinChange = { newPin ->
                                     pinInput = newPin
                                     if (newPin.length == 6) {
-                                        val host = manualHost.trim().ifBlank { selectedTv?.host.orEmpty() }
-                                        val port = selectedTv?.port ?: TvRemoteServer.DEFAULT_PORT
-                                        if (host.isNotBlank()) {
-                                            onPairTv(host, port, newPin)
+                                        val tv = selectedTv ?: discoveredTvs.firstOrNull()
+                                        if (tv != null) {
+                                            onPairTv(tv.host, tv.port, newPin)
                                         }
                                     }
                                 }
@@ -791,12 +773,12 @@ private fun ConnectDeviceSubScreen(
                             Spacer(Modifier.height(12.dp))
                             Button(
                                 onClick = {
-                                    val host = manualHost.trim().ifBlank { selectedTv?.host.orEmpty() }
-                                    val port = selectedTv?.port ?: TvRemoteServer.DEFAULT_PORT
-                                    if (host.isNotBlank() && pinInput.length == 6) {
-                                        onPairTv(host, port, pinInput)
+                                    val tv = selectedTv ?: discoveredTvs.firstOrNull()
+                                    if (tv != null && pinInput.length == 6) {
+                                        onPairTv(tv.host, tv.port, pinInput)
                                     }
                                 },
+                                enabled = (selectedTv ?: discoveredTvs.firstOrNull()) != null && pinInput.length == 6,
                                 colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
                                 modifier = Modifier.fillMaxWidth()
                             ) {

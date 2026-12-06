@@ -49,7 +49,12 @@ class TvRemoteServer(private val context: Context) {
     private var registrationListener: NsdManager.RegistrationListener? = null
     private val sessions = CopyOnWriteArraySet<WebSocketSession>()
 
-    val pairingPin: String = Random.nextInt(100000, 999999).toString()
+    val pairingPin: String = run {
+        val prefs = context.getSharedPreferences("mixflix_tv_prefs", Context.MODE_PRIVATE)
+        prefs.getString("pairing_pin", null) ?: Random.nextInt(100000, 999999).toString().also {
+            prefs.edit().putString("pairing_pin", it).apply()
+        }
+    }
     val tvDisplayName: String = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
 
     fun getLocalIpAddress(): String? = runCatching {

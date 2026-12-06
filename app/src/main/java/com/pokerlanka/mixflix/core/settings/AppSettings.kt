@@ -24,7 +24,11 @@ data class UserSettings(
     val defaultQuality: Int = 0, // 0 = Auto, 1080, 720, 480
     val defaultSubtitleLang: String = "si", // "si", "en", "off"
     val pipEnabled: Boolean = false,
-    val streamTimeoutSeconds: Int = 15
+    val streamTimeoutSeconds: Int = 15,
+    val savedTvHost: String = "",
+    val savedTvPort: Int = 8765,
+    val savedTvPin: String = "",
+    val savedTvName: String = ""
 ) {
     val activeCustomSite: CustomSiteConfig?
         get() = customSites.firstOrNull { it.id == activeCustomSiteId } ?: customSites.firstOrNull()
@@ -42,6 +46,10 @@ class AppSettingsRepository(private val context: Context) {
         val DEFAULT_SUBTITLE_LANG = stringPreferencesKey("default_subtitle_lang")
         val PIP_ENABLED = booleanPreferencesKey("pip_enabled")
         val STREAM_TIMEOUT_SECONDS = intPreferencesKey("stream_timeout_seconds")
+        val SAVED_TV_HOST = stringPreferencesKey("saved_tv_host")
+        val SAVED_TV_PORT = intPreferencesKey("saved_tv_port")
+        val SAVED_TV_PIN = stringPreferencesKey("saved_tv_pin")
+        val SAVED_TV_NAME = stringPreferencesKey("saved_tv_name")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
@@ -61,8 +69,30 @@ class AppSettingsRepository(private val context: Context) {
             defaultQuality = prefs[Keys.DEFAULT_QUALITY] ?: 0,
             defaultSubtitleLang = prefs[Keys.DEFAULT_SUBTITLE_LANG] ?: "si",
             pipEnabled = prefs[Keys.PIP_ENABLED] ?: false,
-            streamTimeoutSeconds = prefs[Keys.STREAM_TIMEOUT_SECONDS] ?: 15
+            streamTimeoutSeconds = prefs[Keys.STREAM_TIMEOUT_SECONDS] ?: 15,
+            savedTvHost = prefs[Keys.SAVED_TV_HOST] ?: "",
+            savedTvPort = prefs[Keys.SAVED_TV_PORT] ?: 8765,
+            savedTvPin = prefs[Keys.SAVED_TV_PIN] ?: "",
+            savedTvName = prefs[Keys.SAVED_TV_NAME] ?: ""
         )
+    }
+
+    suspend fun savePairedTv(host: String, port: Int, pin: String, name: String) {
+        context.dataStore.edit {
+            it[Keys.SAVED_TV_HOST] = host
+            it[Keys.SAVED_TV_PORT] = port
+            it[Keys.SAVED_TV_PIN] = pin
+            it[Keys.SAVED_TV_NAME] = name
+        }
+    }
+
+    suspend fun clearPairedTv() {
+        context.dataStore.edit {
+            it.remove(Keys.SAVED_TV_HOST)
+            it.remove(Keys.SAVED_TV_PORT)
+            it.remove(Keys.SAVED_TV_PIN)
+            it.remove(Keys.SAVED_TV_NAME)
+        }
     }
 
     suspend fun setPipEnabled(enabled: Boolean) {

@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -61,6 +62,7 @@ import com.pokerlanka.mixflix.ui.viewmodel.DetailsUiState
 fun DetailsScreen(
     state: DetailsUiState,
     isSaved: Boolean,
+    isTv: Boolean = false,
     savedHistory: WatchHistoryEntity? = null,
     pairedTvName: String?,
     onBack: () -> Unit,
@@ -151,12 +153,15 @@ fun DetailsScreen(
                         )
                         Spacer(Modifier.height(14.dp))
 
-                        val canResume = savedHistory != null && savedHistory.positionMs > 10_000L
+                        val canResume = savedHistory != null && savedHistory.positionMs > 2_000L
                         val targetSeason = if (canResume && details.mediaType == MediaType.TV) savedHistory!!.seasonNumber else state.selectedSeason
                         val targetEpisode = if (canResume && details.mediaType == MediaType.TV) savedHistory!!.episodeNumber else (firstEp?.episodeNumber ?: 1)
                         val targetLabel = if (canResume && details.mediaType == MediaType.TV) savedHistory?.episodeTitle else firstEp?.let { "S${state.selectedSeason} • E${it.episodeNumber} ${it.name}" }
 
-                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = if (isTv) Modifier.widthIn(max = 460.dp) else Modifier.fillMaxWidth()
+                        ) {
                             // Row 1: Primary Play / Continue + Always-Visible Bookmark button
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

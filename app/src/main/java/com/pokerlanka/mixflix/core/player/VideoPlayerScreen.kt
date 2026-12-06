@@ -19,9 +19,11 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -29,6 +31,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -59,7 +62,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.RadioButtonDefaults
-import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -93,6 +95,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem as Media3Item
 import androidx.media3.common.MimeTypes
@@ -709,37 +712,54 @@ fun VideoPlayerScreen(
                             ) {
                                 Text(formatTime(currentPos), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
                                 val progress = if (duration > 0L) (currentPos.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
-                                Slider(
-                                    value = progress,
-                                    onValueChange = { frac ->
-                                        if (duration > 0L) exoPlayer.seekTo((frac * duration).toLong())
-                                    },
-                                    thumb = {
+                                BoxWithConstraints(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .padding(horizontal = 12.dp)
+                                        .height(24.dp)
+                                        .pointerInput(duration) {
+                                            detectTapGestures { offset ->
+                                                if (duration > 0L && size.width > 0) {
+                                                    val frac = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                                    exoPlayer.seekTo((frac * duration).toLong())
+                                                }
+                                            }
+                                        }
+                                        .pointerInput(duration) {
+                                            detectHorizontalDragGestures { change, _ ->
+                                                change.consume()
+                                                if (duration > 0L && size.width > 0) {
+                                                    val frac = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                                                    exoPlayer.seekTo((frac * duration).toLong())
+                                                }
+                                            }
+                                        },
+                                    contentAlignment = Alignment.CenterStart
+                                ) {
+                                    val thumbSize = 12.dp
+                                    val trackWidth = maxWidth - thumbSize
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(3.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(Color.White.copy(alpha = 0.28f))
+                                    ) {
                                         Box(
                                             modifier = Modifier
-                                                .size(12.dp)
-                                                .clip(CircleShape)
+                                                .fillMaxWidth(progress)
+                                                .height(3.dp)
                                                 .background(Color(0xFFE50914))
                                         )
-                                    },
-                                    track = {
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .height(3.dp)
-                                                .clip(RoundedCornerShape(2.dp))
-                                                .background(Color.White.copy(alpha = 0.28f))
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth(progress)
-                                                    .height(3.dp)
-                                                    .background(Color(0xFFE50914))
-                                            )
-                                        }
-                                    },
-                                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp)
-                                )
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .offset(x = trackWidth * progress)
+                                            .size(thumbSize)
+                                            .clip(CircleShape)
+                                            .background(Color(0xFFE50914))
+                                    )
+                                }
                                 Text(formatTime(duration), color = Color.LightGray, fontSize = 12.sp)
                             }
 
@@ -1027,19 +1047,11 @@ private fun TrackPickerOverlay(
         delay(60L)
         runCatching { firstItemFocus.requestFocus() }
     }
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(Color.Black.copy(alpha = 0.65f))
-            .clickable { onDismiss() },
-        contentAlignment = Alignment.Center
-    ) {
+    Dialog(onDismissRequest = onDismiss) {
         Surface(
             color = Color(0xFF181822),
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier
-                .width(340.dp)
-                .clickable(enabled = false) {}
+            modifier = Modifier.width(340.dp)
         ) {
             Column(modifier = Modifier.padding(16.dp)) {
                 Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
@@ -1052,21 +1064,30 @@ private fun TrackPickerOverlay(
                                 .fillMaxWidth()
                                 .then(if (idx == 0) Modifier.focusRequester(firstItemFocus) else Modifier)
                                 .background(
-                                    if (itemFocused) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+                                    if (itemFocused) Color.White.copy(alpha = 0.18f) else Color.Transparent,
                                     RoundedCornerShape(8.dp)
                                 )
                                 .onFocusChanged { itemFocused = it.isFocused }
                                 .focusable()
+                                .onKeyEvent { ev ->
+                                    if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                                        (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                                            ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)
+                                    ) {
+                                        onSelect(idx)
+                                        true
+                                    } else false
+                                }
                                 .clickable { onSelect(idx) }
-                                .padding(vertical = 4.dp, horizontal = 4.dp),
+                                .padding(vertical = 8.dp, horizontal = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             RadioButton(
                                 selected = idx == selectedIndex,
-                                onClick = { onSelect(idx) },
+                                onClick = null,
                                 colors = RadioButtonDefaults.colors(selectedColor = Color(0xFFE50914))
                             )
-                            Spacer(Modifier.width(6.dp))
+                            Spacer(Modifier.width(8.dp))
                             Text(label, color = Color.White, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                         }
                     }

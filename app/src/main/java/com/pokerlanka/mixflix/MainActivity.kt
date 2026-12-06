@@ -78,11 +78,15 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        val intentMediaId = intent?.getIntExtra("extra_media_id", -1) ?: -1
+        val intentMediaType = intent?.getStringExtra("extra_media_type")
         setContent {
             MoviepireTheme {
                 MoviepireRoot(
                     viewModel = viewModel,
-                    isInPipMode = isInPipModeState.value
+                    isInPipMode = isInPipModeState.value,
+                    initialMediaId = if (intentMediaId > 0) intentMediaId else null,
+                    initialMediaType = if (intentMediaType == "tv") MediaType.TV else MediaType.MOVIE
                 )
             }
         }
@@ -114,11 +118,20 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MoviepireRoot(
     viewModel: MainViewModel,
-    isInPipMode: Boolean
+    isInPipMode: Boolean,
+    initialMediaId: Int? = null,
+    initialMediaType: MediaType = MediaType.MOVIE
 ) {
     val isTv = viewModel.isTvDevice
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
-    var selectedDetail by remember { mutableStateOf<Pair<Int, MediaType>?>(null) }
+    var selectedDetail by remember {
+        mutableStateOf(initialMediaId?.let { it to initialMediaType })
+    }
+    androidx.compose.runtime.LaunchedEffect(initialMediaId) {
+        if (initialMediaId != null) {
+            viewModel.loadDetails(initialMediaId, initialMediaType)
+        }
+    }
 
     val homeState by viewModel.homeState.collectAsState()
     val history by viewModel.watchHistory.collectAsState()
@@ -193,6 +206,7 @@ private fun MoviepireRoot(
         DetailsScreen(
             state = detailsState,
             isSaved = isSaved,
+            isTv = isTv,
             savedHistory = savedHistory,
             pairedTvName = pairedTvName,
             onBack = { selectedDetail = null },
@@ -279,8 +293,8 @@ private fun MoviepireRoot(
                     onSetPipEnabled = { viewModel.setPipEnabled(it) },
                     onSetStreamTimeoutSeconds = { viewModel.setStreamTimeoutSeconds(it) },
                     onRefreshTvs = { viewModel.phoneRemoteClient?.startDiscovery() },
-                    onPairTv = { host, port, pin -> viewModel.phoneRemoteClient?.connectAndPair(host, port, pin) },
-                    onDisconnectTv = { viewModel.phoneRemoteClient?.disconnect() },
+                    onPairTv = { host, port, pin -> viewModel.pairWithTv(host, port, pin) },
+                    onDisconnectTv = { viewModel.disconnectFromTv() },
                     onDisconnectAllPhones = { viewModel.disconnectTvClients() },
                     onClearCache = {
                         viewModel.clearAppCache()

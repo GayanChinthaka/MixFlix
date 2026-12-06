@@ -19,6 +19,7 @@ datastore = "1.1.1"
 materialIcons = "1.7.5"
 zxing = "3.5.3"
 codeScanner = "16.1.0"
+tvProvider = "1.0.0"
 
 [libraries]
 androidx-core-ktx = { group = "androidx.core", name = "core-ktx", version.ref = "coreKtx" }
@@ -57,6 +58,7 @@ ktor-server-websockets = { group = "io.ktor", name = "ktor-server-websockets", v
 kotlinx-coroutines-android = { group = "org.jetbrains.kotlinx", name = "kotlinx-coroutines-android", version.ref = "coroutines" }
 zxing-core = { group = "com.google.zxing", name = "core", version.ref = "zxing" }
 play-services-code-scanner = { group = "com.google.android.gms", name = "play-services-code-scanner", version.ref = "codeScanner" }
+androidx-tvprovider = { group = "androidx.tvprovider", name = "tvprovider", version.ref = "tvProvider" }
 
 [plugins]
 android-application = { id = "com.android.application", version.ref = "agp" }
