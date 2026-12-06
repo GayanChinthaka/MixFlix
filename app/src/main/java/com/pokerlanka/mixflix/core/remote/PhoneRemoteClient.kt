@@ -13,6 +13,7 @@ import okhttp3.Request
 import okhttp3.Response
 import okhttp3.WebSocket
 import okhttp3.WebSocketListener
+import java.util.concurrent.TimeUnit
 
 /**
  * Runs on Phone: discovers Moviepire TV instances on the local Wi-Fi,
@@ -24,6 +25,13 @@ class PhoneRemoteClient(private val context: Context) {
     private var nsdManager: NsdManager? = null
     private var discoveryListener: NsdManager.DiscoveryListener? = null
     private var webSocket: WebSocket? = null
+
+    /** Pings the TV so a dropped Wi-Fi connection is noticed within about 30 seconds. */
+    private val webSocketClient by lazy {
+        NetworkModule.okHttpClient.newBuilder()
+            .pingInterval(15, TimeUnit.SECONDS)
+            .build()
+    }
 
     private val _discoveredTvs = MutableStateFlow<List<DiscoveredTv>>(emptyList())
     val discoveredTvs: StateFlow<List<DiscoveredTv>> = _discoveredTvs.asStateFlow()
@@ -93,7 +101,7 @@ class PhoneRemoteClient(private val context: Context) {
         disconnect()
         _connectionError.value = null
         val req = Request.Builder().url("ws://$host:$port/ws").build()
-        webSocket = NetworkModule.okHttpClient.newWebSocket(req, object : WebSocketListener() {
+        webSocket = webSocketClient.newWebSocket(req, object : WebSocketListener() {
             override fun onOpen(ws: WebSocket, response: Response) {
                 val pairCmd = RemoteCommand(
                     action = "PAIR",
@@ -122,11 +130,13 @@ class PhoneRemoteClient(private val context: Context) {
             }
 
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
+                if (webSocket === ws) webSocket = null
                 _pairedTvName.value = null
                 _connectionError.value = t.localizedMessage ?: "Failed to connect to TV"
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {
+                if (webSocket === ws) webSocket = null
                 _pairedTvName.value = null
             }
         })

@@ -58,8 +58,9 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -124,14 +125,19 @@ fun SettingsScreen(
     onSetPipEnabled: (Boolean) -> Unit,
     onSetStreamTimeoutSeconds: (Int) -> Unit,
     onRefreshTvs: () -> Unit,
+    onStopTvDiscovery: () -> Unit = {},
     onPairTv: (host: String, port: Int, pin: String) -> Unit,
     onDisconnectTv: () -> Unit,
     onDisconnectAllPhones: () -> Unit = {},
-    onClearCache: () -> Long,
+    onRefreshCacheSize: () -> Unit = {},
+    onClearCache: () -> Unit,
     onClearHistory: () -> Unit,
     onCheckUpdates: () -> Unit
 ) {
     var activeSection by remember { mutableStateOf(SettingsSection.MAIN) }
+
+    // Measured in the background each time Settings opens, not on every redraw.
+    LaunchedEffect(Unit) { onRefreshCacheSize() }
 
     if (activeSection != SettingsSection.MAIN) {
         BackHandler { activeSection = SettingsSection.MAIN }
@@ -173,12 +179,13 @@ fun SettingsScreen(
             pairingError = pairingError,
             onBack = { activeSection = SettingsSection.MAIN },
             onRefreshTvs = onRefreshTvs,
+            onStopTvDiscovery = onStopTvDiscovery,
             onPairTv = onPairTv,
             onDisconnectTv = onDisconnectTv,
             onDisconnectAllPhones = onDisconnectAllPhones
         )
         SettingsSection.STORAGE -> StorageSettingsSubScreen(
-            initialCacheBytes = cacheSizeBytes,
+            cacheBytes = cacheSizeBytes,
             onBack = { activeSection = SettingsSection.MAIN },
             onClearCache = onClearCache,
             onClearHistory = onClearHistory
@@ -581,11 +588,19 @@ private fun ConnectDeviceSubScreen(
     pairingError: String?,
     onBack: () -> Unit,
     onRefreshTvs: () -> Unit,
+    onStopTvDiscovery: () -> Unit,
     onPairTv: (host: String, port: Int, pin: String) -> Unit,
     onDisconnectTv: () -> Unit,
     onDisconnectAllPhones: () -> Unit
 ) {
     val context = LocalContext.current
+    if (!isTv) {
+        // Look for TVs on the Wi-Fi only while this screen is open; it uses battery.
+        DisposableEffect(Unit) {
+            onRefreshTvs()
+            onDispose { onStopTvDiscovery() }
+        }
+    }
     var pinInput by remember { mutableStateOf("") }
     var selectedTv by remember(discoveredTvs) { mutableStateOf(discoveredTvs.firstOrNull()) }
     var scanError by remember { mutableStateOf<String?>(null) }
@@ -795,13 +810,12 @@ private fun ConnectDeviceSubScreen(
 
 @Composable
 private fun StorageSettingsSubScreen(
-    initialCacheBytes: Long,
+    cacheBytes: Long,
     onBack: () -> Unit,
-    onClearCache: () -> Long,
+    onClearCache: () -> Unit,
     onClearHistory: () -> Unit
 ) {
     val context = LocalContext.current
-    var cacheBytes by remember { mutableLongStateOf(initialCacheBytes) }
     var historyCleared by remember { mutableStateOf(false) }
 
     SubScreenScaffold(title = "Storage", onBack = onBack) {
@@ -818,7 +832,7 @@ private fun StorageSettingsSubScreen(
                     )
                     Spacer(Modifier.height(12.dp))
                     Button(
-                        onClick = { cacheBytes = onClearCache() },
+                        onClick = onClearCache,
                         colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed)
                     ) {
                         Text("Clear Cache")

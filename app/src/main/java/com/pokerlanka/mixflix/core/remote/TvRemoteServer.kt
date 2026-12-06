@@ -21,6 +21,7 @@ import io.ktor.websocket.readText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -214,7 +215,11 @@ class TvRemoteServer(private val context: Context) {
         runCatching {
             registrationListener?.let { nsdManager?.unregisterService(it) }
         }
+        // Stopping the engine closes open phone connections.
         runCatching { server?.stop(500, 1000) }
         server = null
+        sessions.clear()
+        _connectedClients.value = 0
+        scope.cancel()
     }
 }

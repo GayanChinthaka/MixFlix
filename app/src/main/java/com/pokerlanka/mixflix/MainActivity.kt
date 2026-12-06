@@ -143,6 +143,7 @@ private fun MoviepireRoot(
     val playerState by viewModel.playerState.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val updateState by viewModel.updateState.collectAsState()
+    val cacheSizeBytes by viewModel.cacheSizeBytes.collectAsState()
 
     val discoveredTvs by (viewModel.phoneRemoteClient?.discoveredTvs
         ?: remember { MutableStateFlow(emptyList()) }).collectAsState()
@@ -198,7 +199,8 @@ private fun MoviepireRoot(
 
     if (selectedDetail != null) {
         val (detailId, detailType) = selectedDetail!!
-        val isSaved by viewModel.isInWatchlist(detailId, detailType).collectAsState(initial = false)
+        val isSavedFlow = remember(detailId, detailType) { viewModel.isInWatchlist(detailId, detailType) }
+        val isSaved by isSavedFlow.collectAsState(initial = false)
         val savedHistory = remember(history, detailId, detailType) {
             history.firstOrNull { it.key == "${detailType.apiPath}_$detailId" }
         }
@@ -282,7 +284,7 @@ private fun MoviepireRoot(
                     discoveredTvs = discoveredTvs,
                     pairedTvName = pairedTvName,
                     pairingError = pairingError,
-                    cacheSizeBytes = viewModel.getCacheSizeBytes(),
+                    cacheSizeBytes = cacheSizeBytes,
                     updateState = updateState,
                     onSelectSource = { viewModel.setSource(it) },
                     onAddCustomSite = { name, url -> viewModel.addCustomSite(name, url) },
@@ -293,13 +295,12 @@ private fun MoviepireRoot(
                     onSetPipEnabled = { viewModel.setPipEnabled(it) },
                     onSetStreamTimeoutSeconds = { viewModel.setStreamTimeoutSeconds(it) },
                     onRefreshTvs = { viewModel.phoneRemoteClient?.startDiscovery() },
+                    onStopTvDiscovery = { viewModel.phoneRemoteClient?.stopDiscovery() },
                     onPairTv = { host, port, pin -> viewModel.pairWithTv(host, port, pin) },
                     onDisconnectTv = { viewModel.disconnectFromTv() },
                     onDisconnectAllPhones = { viewModel.disconnectTvClients() },
-                    onClearCache = {
-                        viewModel.clearAppCache()
-                        viewModel.getCacheSizeBytes()
-                    },
+                    onRefreshCacheSize = { viewModel.refreshCacheSize() },
+                    onClearCache = { viewModel.clearAppCache() },
                     onClearHistory = { viewModel.clearHistory() },
                     onCheckUpdates = { viewModel.checkForUpdates() }
                 )

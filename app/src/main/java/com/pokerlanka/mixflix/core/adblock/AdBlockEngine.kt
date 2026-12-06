@@ -2,9 +2,6 @@ package com.pokerlanka.mixflix.core.adblock
 
 import android.net.Uri
 import android.webkit.WebResourceResponse
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
 import java.io.ByteArrayInputStream
 
 /**
@@ -15,9 +12,6 @@ object AdBlockEngine {
 
     @Volatile
     var isEnabled: Boolean = true
-
-    private val _blockedCount = MutableStateFlow(0)
-    val blockedCount: StateFlow<Int> = _blockedCount.asStateFlow()
 
     private val blockedDomains: Set<String> = setOf(
         // Domains observed on moviepire.sc / embed players
@@ -85,16 +79,11 @@ object AdBlockEngine {
         "vpaid"
     )
 
-    fun resetCounter() {
-        _blockedCount.value = 0
-    }
-
     fun shouldBlock(url: String?): Boolean {
         if (!isEnabled || url.isNullOrBlank()) return false
         val lower = url.lowercase()
 
         if (lower.startsWith("intent://") || lower.startsWith("market://")) {
-            _blockedCount.value++
             return true
         }
 
@@ -105,14 +94,12 @@ object AdBlockEngine {
         }
 
         if (host.isNotEmpty() && isHostBlocked(host)) {
-            _blockedCount.value++
             return true
         }
 
         if (blockedUrlKeywords.any { lower.contains(it) }) {
             // Avoid blocking legitimate media segments or subtitles
             if (!lower.contains(".m3u8") && !lower.contains(".mp4") && !lower.contains(".vtt") && !lower.contains(".srt")) {
-                _blockedCount.value++
                 return true
             }
         }

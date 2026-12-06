@@ -26,7 +26,16 @@ import com.pokerlanka.mixflix.core.settings.UserSettings
 import com.pokerlanka.mixflix.core.updater.MixFlixUpdater
 import com.pokerlanka.mixflix.core.updater.UpdateCheckState
 import com.pokerlanka.mixflix.core.util.AppLog
+import coil.imageLoader
+import com.pokerlanka.mixflix.core.network.NetworkModule
+import com.pokerlanka.mixflix.core.util.suspendRunCatching
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -79,7 +88,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val isTvDevice: Boolean = (application.resources.configuration.uiMode and
         Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
 
-    private val repo = TmdbRepository()
+    private val repo = TmdbRepository(isTv = isTvDevice)
     private val subtitleRepo = SubtitleRepository(application)
     private val db = AppDatabase.getInstance(application)
     private val settingsRepo = AppSettingsRepository(application)
@@ -118,6 +127,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val playerState: StateFlow<PlayerSessionState> = _playerState.asStateFlow()
 
     private var searchJob: Job? = null
+    private var homeJob: Job? = null
+    private var detailsJob: Job? = null
+    private var seasonJob: Job? = null
+
+    private val _cacheSizeBytes = MutableStateFlow(0L)
+    val cacheSizeBytes: StateFlow<Long> = _cacheSizeBytes.asStateFlow()
     private var subtitleJob: Job? = null
 
     /** The session that was just closed, so the player's final position can still be saved. */
@@ -148,10 +163,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         } else {
-            phoneRemoteClient?.startDiscovery()
+            // TV discovery runs only while the Connect Device screen is open.
             // Auto-reconnect to previously paired TV on app launch
             viewModelScope.launch {
-                val s = settingsRepo.settingsFlow.stateIn(viewModelScope).value
+                val s = settingsRepo.settingsFlow.first()
                 if (s.savedTvHost.isNotBlank() && s.savedTvPin.length == 6) {
                     phoneRemoteClient?.connectAndPair(s.savedTvHost, s.savedTvPort, s.savedTvPin)
                 }
@@ -160,24 +175,41 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadHome() {
-        viewModelScope.launch {
+        homeJob?.cancel()
+        homeJob = viewModelScope.launch {
             _homeState.value = _homeState.value.copy(isLoading = true, error = null)
-            runCatching {
-                val trendingM = repo.getTrendingMovies()
-                val trendingT = repo.getTrendingTv()
-                val popularM = repo.getPopularMovies()
-                val popularT = repo.getPopularTv()
-                val topRatedM = repo.getTopRatedMovies()
-                HomeUiState(
-                    isLoading = false,
-                    heroItem = trendingM.firstOrNull(),
-                    trendingMovies = trendingM,
-                    trendingTv = trendingT,
-                    popularMovies = popularM,
-                    popularTv = popularT,
-                    topRatedMovies = topRatedM
+            val startedAt = android.os.SystemClock.elapsedRealtime()
+            // The five rows are independent: load them at the same time. One failed row
+            // is shown as missing; the screen only shows an error if every row failed.
+            val rows = coroutineScope {
+                listOf(
+                    async { suspendRunCatching { repo.getTrendingMovies() } },
+                    async { suspendRunCatching { repo.getTrendingTv() } },
+                    async { suspendRunCatching { repo.getPopularMovies() } },
+                    async { suspendRunCatching { repo.getPopularTv() } },
+                    async { suspendRunCatching { repo.getTopRatedMovies() } }
+                ).awaitAll()
+            }
+            AppLog.i("Home rows loaded in ${android.os.SystemClock.elapsedRealtime() - startedAt} ms")
+            rows.mapNotNull { it.exceptionOrNull() }.forEach { AppLog.w("Home row failed to load", it) }
+            val firstError = rows.firstNotNullOfOrNull { it.exceptionOrNull() }
+            if (rows.all { it.isFailure } && firstError != null) {
+                Result.failure<HomeUiState>(firstError)
+            } else {
+                val (trendingM, trendingT, popularM, popularT) = rows.take(4).map { it.getOrDefault(emptyList()) }
+                val topRatedM = rows[4].getOrDefault(emptyList())
+                Result.success(
+                    HomeUiState(
+                        isLoading = false,
+                        heroItem = trendingM.firstOrNull(),
+                        trendingMovies = trendingM,
+                        trendingTv = trendingT,
+                        popularMovies = popularM,
+                        popularTv = popularT,
+                        topRatedMovies = topRatedM
+                    )
                 )
-                }.onSuccess {
+            }.onSuccess {
                 _homeState.value = it
                 if (isTvDevice) {
                     com.pokerlanka.mixflix.core.tv.TvHomeChannelsManager.publishChannels(
@@ -214,9 +246,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun loadDetails(mediaId: Int, mediaType: MediaType) {
-        viewModelScope.launch {
+        // Opening another title cancels the previous load, so its late answer can't replace this one.
+        detailsJob?.cancel()
+        seasonJob?.cancel()
+        detailsJob = viewModelScope.launch {
             _detailsState.value = DetailsUiState(isLoading = true)
-            runCatching {
+            suspendRunCatching {
                 val details = repo.getDetails(mediaId, mediaType)
                 val firstSeason = details.seasons.firstOrNull()?.seasonNumber ?: 1
                 val episodes = if (mediaType == MediaType.TV) {
@@ -240,9 +275,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectSeason(tvId: Int, seasonNumber: Int) {
-        viewModelScope.launch {
+        seasonJob?.cancel()
+        seasonJob = viewModelScope.launch {
             _detailsState.value = _detailsState.value.copy(selectedSeason = seasonNumber)
-            runCatching { repo.getEpisodes(tvId, seasonNumber) }
+            suspendRunCatching { repo.getEpisodes(tvId, seasonNumber) }
                 .onSuccess { eps ->
                     _detailsState.value = _detailsState.value.copy(episodes = eps)
                 }
@@ -511,18 +547,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun removeCustomSite(id: String) = viewModelScope.launch { settingsRepo.removeCustomSite(id) }
     fun clearHistory() = viewModelScope.launch { db.watchHistoryDao().clearAll() }
 
-    fun getCacheSizeBytes(): Long {
-        fun dirSize(dir: java.io.File?): Long {
-            if (dir == null || !dir.exists()) return 0L
-            return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+    /** Recalculates [cacheSizeBytes] off the main thread. */
+    fun refreshCacheSize() {
+        viewModelScope.launch {
+            _cacheSizeBytes.value = withContext(Dispatchers.IO) {
+                val app = getApplication<Application>()
+                listOf(app.cacheDir, app.codeCacheDir).sumOf { dir ->
+                    if (dir.exists()) dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } else 0L
+                }
+            }
         }
-        val app = getApplication<Application>()
-        return dirSize(app.cacheDir) + dirSize(app.codeCacheDir)
     }
 
     fun clearAppCache() {
-        val app = getApplication<Application>()
-        runCatching { app.cacheDir.deleteRecursively(); app.cacheDir.mkdirs() }
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                val app = getApplication<Application>()
+                // Caches that are open are cleared through their owners; the rest is deleted.
+                val imageLoader = app.imageLoader
+                imageLoader.memoryCache?.clear()
+                imageLoader.diskCache?.clear()
+                NetworkModule.clearHttpCache()
+                val keep = setOfNotNull(imageLoader.diskCache?.directory?.toFile(), java.io.File(app.cacheDir, "http_tmdb"))
+                app.cacheDir.listFiles()
+                    ?.filter { it !in keep }
+                    ?.forEach { runCatching { it.deleteRecursively() } }
+            }
+            refreshCacheSize()
+        }
     }
 
     fun checkForUpdates() {
