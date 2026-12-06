@@ -1,0 +1,383 @@
+package com.pokerlanka.mixflix
+
+import android.app.PictureInPictureParams
+import android.content.res.Configuration
+import android.os.Build
+import android.os.Bundle
+import android.util.Rational
+import android.widget.Toast
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.Home
+import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.unit.dp
+import com.pokerlanka.mixflix.core.model.MediaType
+import com.pokerlanka.mixflix.core.player.VideoPlayerScreen
+import com.pokerlanka.mixflix.ui.components.RemoteMiniBar
+import com.pokerlanka.mixflix.ui.screens.DetailsScreen
+import com.pokerlanka.mixflix.ui.screens.HomeScreen
+import com.pokerlanka.mixflix.ui.screens.SearchScreen
+import com.pokerlanka.mixflix.ui.screens.SettingsScreen
+import com.pokerlanka.mixflix.ui.screens.WatchlistScreen
+import com.pokerlanka.mixflix.ui.theme.DarkBackground
+import com.pokerlanka.mixflix.ui.theme.DarkSurface
+import com.pokerlanka.mixflix.ui.theme.MoviepireRed
+import com.pokerlanka.mixflix.ui.theme.MoviepireTheme
+import com.pokerlanka.mixflix.ui.viewmodel.MainViewModel
+import kotlinx.coroutines.flow.MutableStateFlow
+
+private enum class AppTab(val label: String, val icon: ImageVector) {
+    HOME("Home", Icons.Default.Home),
+    SEARCH("Search", Icons.Default.Search),
+    WATCHLIST("Watchlist", Icons.Default.Bookmark),
+    SETTINGS("Settings", Icons.Default.Settings)
+}
+
+class MainActivity : ComponentActivity() {
+
+    private val viewModel: MainViewModel by viewModels()
+    private val isInPipModeState = mutableStateOf(false)
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent {
+            MoviepireTheme {
+                MoviepireRoot(
+                    viewModel = viewModel,
+                    isInPipMode = isInPipModeState.value
+                )
+            }
+        }
+    }
+
+    override fun onPictureInPictureModeChanged(
+        isInPictureInPictureMode: Boolean,
+        newConfig: Configuration
+    ) {
+        super.onPictureInPictureModeChanged(isInPictureInPictureMode, newConfig)
+        isInPipModeState.value = isInPictureInPictureMode
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O &&
+            !viewModel.isTvDevice &&
+            viewModel.settings.value.pipEnabled &&
+            viewModel.playerState.value.active
+        ) {
+            val params = PictureInPictureParams.Builder()
+                .setAspectRatio(Rational(16, 9))
+                .build()
+            enterPictureInPictureMode(params)
+        }
+    }
+}
+
+@Composable
+private fun MoviepireRoot(
+    viewModel: MainViewModel,
+    isInPipMode: Boolean
+) {
+    val isTv = viewModel.isTvDevice
+    var currentTab by remember { mutableStateOf(AppTab.HOME) }
+    var selectedDetail by remember { mutableStateOf<Pair<Int, MediaType>?>(null) }
+
+    val homeState by viewModel.homeState.collectAsState()
+    val history by viewModel.watchHistory.collectAsState()
+    val watchlist by viewModel.watchlist.collectAsState()
+    val searchQuery by viewModel.searchQuery.collectAsState()
+    val searchResults by viewModel.searchResults.collectAsState()
+    val isSearching by viewModel.isSearching.collectAsState()
+    val detailsState by viewModel.detailsState.collectAsState()
+    val playerState by viewModel.playerState.collectAsState()
+    val settings by viewModel.settings.collectAsState()
+    val updateState by viewModel.updateState.collectAsState()
+
+    val discoveredTvs by (viewModel.phoneRemoteClient?.discoveredTvs
+        ?: remember { MutableStateFlow(emptyList()) }).collectAsState()
+    val pairedTvName by (viewModel.phoneRemoteClient?.pairedTvName
+        ?: remember { MutableStateFlow(null) }).collectAsState()
+    val pairingError by (viewModel.phoneRemoteClient?.connectionError
+        ?: remember { MutableStateFlow(null) }).collectAsState()
+    val tvNowPlaying by (viewModel.phoneRemoteClient?.tvNowPlaying
+        ?: remember { MutableStateFlow(null) }).collectAsState()
+    val tvClients by (viewModel.tvRemoteServer?.connectedClients
+        ?: remember { MutableStateFlow(0) }).collectAsState()
+
+    val context = androidx.compose.ui.platform.LocalContext.current
+
+    if (playerState.active) {
+        BackHandler { viewModel.closePlayer() }
+        VideoPlayerScreen(
+            title = playerState.title,
+            subtitleText = playerState.subtitle,
+            candidateServers = playerState.candidateServers,
+            selectedServerIndex = playerState.selectedServerIndex,
+            streamResult = playerState.streamResult,
+            onlineSubtitles = playerState.onlineSubtitles,
+            isLoadingStream = playerState.isLoadingStream,
+            errorMessage = playerState.error,
+            initialPositionMs = playerState.initialPositionMs,
+            hasNextEpisode = playerState.mediaType == MediaType.TV &&
+                playerState.episode < playerState.totalEpisodesInSeason,
+            isInPipMode = isInPipMode,
+            streamTimeoutSeconds = if (isTv) maxOf(settings.streamTimeoutSeconds, 20) else settings.streamTimeoutSeconds,
+            defaultQualityHeight = settings.defaultQuality,
+            defaultSubtitleLang = settings.defaultSubtitleLang,
+            hasPairedTv = !pairedTvName.isNullOrBlank(),
+            remoteControlEvents = viewModel.tvRemoteServer?.controlRequests,
+            onStreamExtracted = { viewModel.onStreamExtracted(it) },
+            onSwitchServer = { viewModel.switchPlayerServer(it) },
+            onCastToTv = { pos ->
+                val sent = viewModel.castActivePlayerToTv(pos)
+                Toast.makeText(
+                    context,
+                    if (sent) "Casting to $pairedTvName" else "Not connected to TV",
+                    Toast.LENGTH_SHORT
+                ).show()
+                if (sent) viewModel.closePlayer()
+            },
+            onProgressUpdate = { pos, dur -> viewModel.saveProgress(pos, dur) },
+            onNextEpisode = { viewModel.playNextEpisode() },
+            onRetry = { viewModel.retryPlayer() },
+            onBack = { viewModel.closePlayer() }
+        )
+        return
+    }
+
+    if (selectedDetail != null) {
+        val (detailId, detailType) = selectedDetail!!
+        val isSaved by viewModel.isInWatchlist(detailId, detailType).collectAsState(initial = false)
+        val savedHistory = remember(history, detailId, detailType) {
+            history.firstOrNull { it.key == "${detailType.apiPath}_$detailId" }
+        }
+        BackHandler { selectedDetail = null }
+        DetailsScreen(
+            state = detailsState,
+            isSaved = isSaved,
+            savedHistory = savedHistory,
+            pairedTvName = pairedTvName,
+            onBack = { selectedDetail = null },
+            onToggleWatchlist = { viewModel.toggleWatchlist(it) },
+            onSelectSeason = { seasonNum -> viewModel.selectSeason(detailId, seasonNum) },
+            onPlayLocal = { details, season, ep, epLabel, resumePosMs ->
+                viewModel.playOnThisDevice(
+                    mediaId = details.id,
+                    mediaType = details.mediaType,
+                    title = details.title,
+                    subtitle = epLabel,
+                    posterUrl = details.posterUrl,
+                    backdropUrl = details.backdropUrl,
+                    season = season,
+                    episode = ep,
+                    totalEpisodesInSeason = detailsState.episodes.size.coerceAtLeast(1),
+                    resumePositionMs = resumePosMs
+                )
+            },
+            onPlayOnTv = { details, season, ep ->
+                val sent = viewModel.sendToPairedTv(
+                    mediaId = details.id,
+                    mediaType = details.mediaType,
+                    title = details.title,
+                    season = season,
+                    episode = ep
+                )
+                Toast.makeText(
+                    context,
+                    if (sent) "Playing on $pairedTvName" else "Not connected to TV",
+                    Toast.LENGTH_SHORT
+                ).show()
+            }
+        )
+        return
+    }
+
+    val openDetails: (Int, MediaType) -> Unit = { id, type ->
+        selectedDetail = id to type
+        viewModel.loadDetails(id, type)
+    }
+
+    val contentBody: @Composable (Modifier) -> Unit = { mod ->
+        Box(modifier = mod.background(DarkBackground)) {
+            when (currentTab) {
+                AppTab.HOME -> HomeScreen(
+                    state = homeState,
+                    history = history,
+                    isTv = isTv,
+                    onMediaClick = openDetails,
+                    onRetry = { viewModel.loadHome() }
+                )
+                AppTab.SEARCH -> SearchScreen(
+                    query = searchQuery,
+                    results = searchResults,
+                    isSearching = isSearching,
+                    isTv = isTv,
+                    onQueryChange = { viewModel.onSearchQueryChanged(it) },
+                    onMediaClick = openDetails
+                )
+                AppTab.WATCHLIST -> WatchlistScreen(
+                    items = watchlist,
+                    isTv = isTv,
+                    onMediaClick = openDetails
+                )
+                AppTab.SETTINGS -> SettingsScreen(
+                    settings = settings,
+                    isTv = isTv,
+                    tvPairingPin = viewModel.tvRemoteServer?.pairingPin,
+                    tvName = viewModel.tvRemoteServer?.tvDisplayName,
+                    tvIpAddress = viewModel.tvRemoteServer?.getLocalIpAddress(),
+                    tvConnectedClients = tvClients,
+                    discoveredTvs = discoveredTvs,
+                    pairedTvName = pairedTvName,
+                    pairingError = pairingError,
+                    cacheSizeBytes = viewModel.getCacheSizeBytes(),
+                    updateState = updateState,
+                    onSelectSource = { viewModel.setSource(it) },
+                    onAddCustomSite = { name, url -> viewModel.addCustomSite(name, url) },
+                    onSelectCustomSite = { viewModel.selectCustomSite(it) },
+                    onRemoveCustomSite = { viewModel.removeCustomSite(it) },
+                    onSetDefaultQuality = { viewModel.setDefaultQuality(it) },
+                    onSetDefaultSubtitleLang = { viewModel.setDefaultSubtitleLang(it) },
+                    onSetPipEnabled = { viewModel.setPipEnabled(it) },
+                    onSetStreamTimeoutSeconds = { viewModel.setStreamTimeoutSeconds(it) },
+                    onRefreshTvs = { viewModel.phoneRemoteClient?.startDiscovery() },
+                    onPairTv = { host, port, pin -> viewModel.phoneRemoteClient?.connectAndPair(host, port, pin) },
+                    onDisconnectTv = { viewModel.phoneRemoteClient?.disconnect() },
+                    onDisconnectAllPhones = { viewModel.disconnectTvClients() },
+                    onClearCache = {
+                        viewModel.clearAppCache()
+                        viewModel.getCacheSizeBytes()
+                    },
+                    onClearHistory = { viewModel.clearHistory() },
+                    onCheckUpdates = { viewModel.checkForUpdates() }
+                )
+            }
+        }
+    }
+
+    if (isTv) {
+        Row(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(DarkBackground)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(56.dp)
+                    .fillMaxHeight()
+                    .background(DarkSurface),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(16.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    AppTab.entries.forEach { tab ->
+                        val selected = currentTab == tab
+                        var isFocused by remember { mutableStateOf(false) }
+                        val circleColor = when {
+                            selected -> MoviepireRed
+                            isFocused -> Color(0xFF343442)
+                            else -> Color.Transparent
+                        }
+                        Surface(
+                            color = circleColor,
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .size(42.dp)
+                                .onFocusChanged { isFocused = it.isFocused }
+                                .focusable()
+                                .clickable { currentTab = tab }
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = tab.icon,
+                                    contentDescription = tab.label,
+                                    tint = if (selected || isFocused) Color.White else Color.Gray,
+                                    modifier = Modifier.size(24.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+            contentBody(Modifier.weight(1f).fillMaxHeight())
+        }
+    } else {
+        Scaffold(
+            containerColor = DarkBackground,
+            bottomBar = {
+                Column(modifier = Modifier.background(DarkSurface)) {
+                    if (!pairedTvName.isNullOrBlank() && !tvNowPlaying.isNullOrBlank()) {
+                        RemoteMiniBar(
+                            tvName = pairedTvName!!,
+                            nowPlayingTitle = tvNowPlaying,
+                            onControl = { ctrl -> viewModel.phoneRemoteClient?.sendControl(ctrl) }
+                        )
+                    }
+                    NavigationBar(containerColor = DarkSurface) {
+                        AppTab.entries.forEach { tab ->
+                            NavigationBarItem(
+                                selected = currentTab == tab,
+                                onClick = { currentTab = tab },
+                                icon = { Icon(tab.icon, contentDescription = tab.label) },
+                                label = { Text(tab.label) },
+                                colors = NavigationBarItemDefaults.colors(
+                                    selectedIconColor = MoviepireRed,
+                                    selectedTextColor = Color.White,
+                                    unselectedIconColor = Color.Gray,
+                                    unselectedTextColor = Color.Gray,
+                                    indicatorColor = MoviepireRed.copy(alpha = 0.18f)
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+        ) { innerPadding ->
+            contentBody(
+                Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+            )
+        }
+    }
+}

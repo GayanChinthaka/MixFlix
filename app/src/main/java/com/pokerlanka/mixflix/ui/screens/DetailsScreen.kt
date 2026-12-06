@@ -1,0 +1,394 @@
+package com.pokerlanka.mixflix.ui.screens
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Bookmark
+import androidx.compose.material.icons.filled.BookmarkBorder
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import coil.compose.AsyncImage
+import com.pokerlanka.mixflix.core.database.WatchHistoryEntity
+import com.pokerlanka.mixflix.core.model.Episode
+import com.pokerlanka.mixflix.core.model.MediaDetails
+import com.pokerlanka.mixflix.core.model.MediaType
+import com.pokerlanka.mixflix.ui.theme.DarkBackground
+import com.pokerlanka.mixflix.ui.theme.DarkSurface
+import com.pokerlanka.mixflix.ui.theme.MoviepireRed
+import com.pokerlanka.mixflix.ui.viewmodel.DetailsUiState
+
+@Composable
+fun DetailsScreen(
+    state: DetailsUiState,
+    isSaved: Boolean,
+    savedHistory: WatchHistoryEntity? = null,
+    pairedTvName: String?,
+    onBack: () -> Unit,
+    onToggleWatchlist: (MediaDetails) -> Unit,
+    onSelectSeason: (Int) -> Unit,
+    onPlayLocal: (MediaDetails, Int, Int, String?, Long?) -> Unit,
+    onPlayOnTv: (MediaDetails, Int, Int) -> Unit
+) {
+    when {
+        state.isLoading -> {
+            Box(Modifier.fillMaxSize().background(DarkBackground), contentAlignment = Alignment.Center) {
+                CircularProgressIndicator(color = MoviepireRed)
+            }
+        }
+        state.error != null -> {
+            Box(Modifier.fillMaxSize().background(DarkBackground), contentAlignment = Alignment.Center) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    Text(state.error, color = Color.LightGray)
+                    Spacer(Modifier.height(12.dp))
+                    OutlinedButton(onClick = onBack) { Text("Back", color = Color.White) }
+                }
+            }
+        }
+        state.details != null -> {
+            val details = state.details
+            val firstEp = state.episodes.firstOrNull()
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(DarkBackground),
+                contentPadding = PaddingValues(bottom = 32.dp)
+            ) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(280.dp)
+                    ) {
+                        AsyncImage(
+                            model = details.backdropUrl ?: details.posterUrl,
+                            contentDescription = details.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .background(
+                                    Brush.verticalGradient(
+                                        listOf(
+                                            Color.Black.copy(alpha = 0.45f),
+                                            DarkBackground.copy(alpha = 0.6f),
+                                            DarkBackground
+                                        )
+                                    )
+                                )
+                        )
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier
+                                .padding(12.dp)
+                                .align(Alignment.TopStart)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        }
+                    }
+                }
+
+                item {
+                    Column(modifier = Modifier.padding(horizontal = 16.dp)) {
+                        Text(
+                            text = details.title,
+                            color = Color.White,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        val metaParts = buildList {
+                            if (details.releaseYear.isNotBlank()) add(details.releaseYear)
+                            if (details.rating > 0) add("★ ${String.format("%.1f", details.rating)}")
+                            details.runtimeMinutes?.let { add("${it}m") }
+                            if (details.genres.isNotEmpty()) add(details.genres.take(3).joinToString(" • "))
+                        }
+                        Text(
+                            text = metaParts.joinToString("   "),
+                            color = Color.LightGray,
+                            fontSize = 13.sp
+                        )
+                        Spacer(Modifier.height(14.dp))
+
+                        val canResume = savedHistory != null && savedHistory.positionMs > 10_000L
+                        val targetSeason = if (canResume && details.mediaType == MediaType.TV) savedHistory!!.seasonNumber else state.selectedSeason
+                        val targetEpisode = if (canResume && details.mediaType == MediaType.TV) savedHistory!!.episodeNumber else (firstEp?.episodeNumber ?: 1)
+                        val targetLabel = if (canResume && details.mediaType == MediaType.TV) savedHistory?.episodeTitle else firstEp?.let { "S${state.selectedSeason} • E${it.episodeNumber} ${it.name}" }
+
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            // Row 1: Primary Play / Continue + Always-Visible Bookmark button
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Button(
+                                    onClick = {
+                                        onPlayLocal(
+                                            details,
+                                            targetSeason,
+                                            targetEpisode,
+                                            targetLabel,
+                                            if (canResume) savedHistory!!.positionMs else 0L
+                                        )
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.weight(1f).height(46.dp)
+                                ) {
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = if (canResume) "Continue Watching" else if (details.mediaType == MediaType.TV) "Play S${state.selectedSeason} E1" else "Play Now",
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+
+                                OutlinedButton(
+                                    onClick = { onToggleWatchlist(details) },
+                                    shape = RoundedCornerShape(10.dp),
+                                    border = BorderStroke(1.dp, if (isSaved) MoviepireRed else Color.Gray),
+                                    modifier = Modifier.height(46.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
+                                        contentDescription = "Bookmark",
+                                        tint = if (isSaved) MoviepireRed else Color.White,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        text = if (isSaved) "Saved" else "Save",
+                                        color = if (isSaved) MoviepireRed else Color.White,
+                                        fontSize = 13.sp,
+                                        maxLines = 1
+                                    )
+                                }
+                            }
+
+                            // Row 2: Play from Beginning & Play on TV (never squished)
+                            if (canResume || !pairedTvName.isNullOrBlank()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    if (canResume) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                onPlayLocal(
+                                                    details,
+                                                    state.selectedSeason,
+                                                    firstEp?.episodeNumber ?: 1,
+                                                    firstEp?.let { "S${state.selectedSeason} • E${it.episodeNumber} ${it.name}" },
+                                                    0L
+                                                )
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, Color.Gray),
+                                            modifier = Modifier.weight(1f).height(44.dp)
+                                        ) {
+                                            Icon(Icons.Default.Replay, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = "Play from Beginning",
+                                                color = Color.White,
+                                                fontSize = 13.sp,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+
+                                    if (!pairedTvName.isNullOrBlank()) {
+                                        Button(
+                                            onClick = {
+                                                onPlayOnTv(
+                                                    details,
+                                                    state.selectedSeason,
+                                                    firstEp?.episodeNumber ?: 1
+                                                )
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F6FEB)),
+                                            shape = RoundedCornerShape(10.dp),
+                                            modifier = Modifier.weight(1f).height(44.dp)
+                                        ) {
+                                            Icon(Icons.Default.Cast, contentDescription = null, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            Text(
+                                                text = "Play on TV",
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(Modifier.height(14.dp))
+                        Text(
+                            text = details.overview,
+                            color = Color(0xFFD0D0DC),
+                            fontSize = 14.sp,
+                            lineHeight = 20.sp
+                        )
+                    }
+                }
+
+                if (details.mediaType == MediaType.TV && details.seasons.isNotEmpty()) {
+                    item {
+                        Spacer(Modifier.height(20.dp))
+                        Text(
+                            text = "Seasons",
+                            color = Color.White,
+                            fontSize = 18.sp,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 16.dp)
+                        )
+                        Spacer(Modifier.height(8.dp))
+                        LazyRow(
+                            contentPadding = PaddingValues(horizontal = 16.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            items(details.seasons) { season ->
+                                FilterChip(
+                                    selected = season.seasonNumber == state.selectedSeason,
+                                    onClick = { onSelectSeason(season.seasonNumber) },
+                                    label = { Text(season.name) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MoviepireRed,
+                                        selectedLabelColor = Color.White,
+                                        containerColor = DarkSurface,
+                                        labelColor = Color.LightGray
+                                    )
+                                )
+                            }
+                        }
+                        Spacer(Modifier.height(12.dp))
+                    }
+
+                    items(state.episodes, key = { it.id }) { ep ->
+                        EpisodeRow(
+                            episode = ep,
+                            hasPairedTv = !pairedTvName.isNullOrBlank(),
+                            onPlayLocal = {
+                                onPlayLocal(
+                                    details,
+                                    ep.seasonNumber,
+                                    ep.episodeNumber,
+                                    "S${ep.seasonNumber} • E${ep.episodeNumber} ${ep.name}",
+                                    null
+                                )
+                            },
+                            onPlayOnTv = {
+                                onPlayOnTv(details, ep.seasonNumber, ep.episodeNumber)
+                            }
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun EpisodeRow(
+    episode: Episode,
+    hasPairedTv: Boolean,
+    onPlayLocal: () -> Unit,
+    onPlayOnTv: () -> Unit
+) {
+    Surface(
+        color = DarkSurface,
+        shape = RoundedCornerShape(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp, vertical = 5.dp)
+            .clickable { onPlayLocal() }
+    ) {
+        Row(
+            modifier = Modifier.padding(10.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AsyncImage(
+                model = episode.stillUrl,
+                contentDescription = episode.name,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier
+                    .width(120.dp)
+                    .height(68.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(Color.Black)
+            )
+            Spacer(Modifier.width(12.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${episode.episodeNumber}. ${episode.name}",
+                    color = Color.White,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(Modifier.height(4.dp))
+                Text(
+                    text = episode.overview,
+                    color = Color.Gray,
+                    fontSize = 12.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            if (hasPairedTv) {
+                IconButton(onClick = onPlayOnTv) {
+                    Icon(Icons.Default.Cast, contentDescription = "Play on TV", tint = Color(0xFF58A6FF))
+                }
+            }
+        }
+    }
+}

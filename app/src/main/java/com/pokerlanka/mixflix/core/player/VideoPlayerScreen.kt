@@ -1,0 +1,1096 @@
+package com.pokerlanka.mixflix.core.player
+
+import android.app.Activity
+import android.content.pm.ActivityInfo
+import android.net.Uri
+import android.util.TypedValue
+import android.view.KeyEvent
+import android.view.ViewGroup
+import android.webkit.WebView
+import android.widget.FrameLayout
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.annotation.OptIn
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.focusable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.ClosedCaption
+import androidx.compose.material.icons.filled.FolderOpen
+import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.HighQuality
+import androidx.compose.material.icons.filled.Lock
+import androidx.compose.material.icons.filled.LockOpen
+import androidx.compose.material.icons.filled.Pause
+import androidx.compose.material.icons.filled.PlayArrow
+import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.SkipNext
+import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.RadioButtonDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusProperties
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
+import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem as Media3Item
+import androidx.media3.common.MimeTypes
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.TrackSelectionOverride
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.ui.CaptionStyleCompat
+import androidx.media3.ui.PlayerView
+import com.pokerlanka.mixflix.core.model.StreamResult
+import com.pokerlanka.mixflix.core.model.SubtitleTrack
+import com.pokerlanka.mixflix.core.network.NetworkModule
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.SharedFlow
+
+private data class VideoQualityOption(
+    val label: String,
+    val height: Int,
+    val width: Int
+)
+
+private data class SubtitleTrackOption(
+    val label: String,
+    val groupIndex: Int,
+    val trackIndex: Int
+)
+
+@OptIn(UnstableApi::class)
+@kotlin.OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun VideoPlayerScreen(
+    title: String,
+    subtitleText: String?,
+    candidateServers: List<Pair<String, String>>,
+    selectedServerIndex: Int,
+    streamResult: StreamResult?,
+    onlineSubtitles: List<SubtitleTrack> = emptyList(),
+    isLoadingStream: Boolean,
+    errorMessage: String?,
+    initialPositionMs: Long = 0L,
+    hasNextEpisode: Boolean = false,
+    isInPipMode: Boolean = false,
+    streamTimeoutSeconds: Int = 15,
+    defaultQualityHeight: Int = 0,
+    defaultSubtitleLang: String = "si",
+    hasPairedTv: Boolean = false,
+    remoteControlEvents: SharedFlow<String>? = null,
+    onStreamExtracted: (StreamResult) -> Unit,
+    onSwitchServer: (Int) -> Unit,
+    onCastToTv: (Long) -> Unit = {},
+    onProgressUpdate: (positionMs: Long, durationMs: Long) -> Unit,
+    onNextEpisode: () -> Unit,
+    onRetry: () -> Unit,
+    onBack: () -> Unit
+) {
+    val context = LocalContext.current
+    var showControls by remember { mutableStateOf(true) }
+    var isLocked by remember { mutableStateOf(false) }
+    var isPlaying by remember { mutableStateOf(true) }
+    var currentPos by remember { mutableLongStateOf(initialPositionMs) }
+    var duration by remember { mutableLongStateOf(0L) }
+    var isBuffering by remember(streamResult) { mutableStateOf(true) }
+    var playbackSpeed by remember { mutableFloatStateOf(1f) }
+    var retryNonce by remember { mutableIntStateOf(0) }
+    var allServersFailedError by remember { mutableStateOf<String?>(null) }
+    var playerError by remember(streamResult, selectedServerIndex, retryNonce) { mutableStateOf<String?>(null) }
+
+    var qualityOptions by remember(streamResult) { mutableStateOf<List<VideoQualityOption>>(emptyList()) }
+    var selectedQualityHeight by remember(streamResult) { mutableIntStateOf(defaultQualityHeight) }
+    var subtitleOptions by remember(streamResult) { mutableStateOf<List<SubtitleTrackOption>>(emptyList()) }
+    var selectedSubtitleIdx by remember(streamResult) { mutableIntStateOf(-1) }
+    var appliedDefaultTracks by remember(streamResult) { mutableStateOf(false) }
+    var localSubtitles by remember { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
+
+    var showQualityMenu by remember { mutableStateOf(false) }
+    var showSubtitleMenu by remember { mutableStateOf(false) }
+    var showSpeedMenu by remember { mutableStateOf(false) }
+
+    val playPauseFocusRequester = remember { FocusRequester() }
+    val rewindFocusRequester = remember { FocusRequester() }
+    val forwardFocusRequester = remember { FocusRequester() }
+    val speedFocusRequester = remember { FocusRequester() }
+    val qualityFocusRequester = remember { FocusRequester() }
+    val subtitleFocusRequester = remember { FocusRequester() }
+    val nextEpFocusRequester = remember { FocusRequester() }
+
+    val localSubLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            val track = SubtitleTrack(
+                url = uri.toString(),
+                label = "Local Subtitle (.srt/.vtt)",
+                language = "si"
+            )
+            localSubtitles = localSubtitles + track
+        }
+    }
+
+    fun advanceOrFail(reason: String) {
+        if (selectedServerIndex + 1 < candidateServers.size) {
+            onSwitchServer(selectedServerIndex + 1)
+        } else {
+            allServersFailedError = reason
+        }
+    }
+
+    DisposableEffect(Unit) {
+        val activity = context as? Activity
+        val originalOrientation = activity?.requestedOrientation ?: ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+        activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        onDispose {
+            activity?.requestedOrientation = originalOrientation
+        }
+    }
+
+    // Auto-failover if stream URL isn't found within configured timeout
+    LaunchedEffect(selectedServerIndex, streamResult, retryNonce, streamTimeoutSeconds) {
+        if (streamResult == null && allServersFailedError == null) {
+            delay(streamTimeoutSeconds.coerceAtLeast(5) * 1000L)
+            if (streamResult == null && allServersFailedError == null) {
+                advanceOrFail("No working video stream found right now. Try increasing timeout in Settings or Retry.")
+            }
+        }
+    }
+
+    val exoPlayer = remember {
+        val okHttpFactory = OkHttpDataSource.Factory(NetworkModule.okHttpClient)
+        ExoPlayer.Builder(context)
+            .setMediaSourceFactory(DefaultMediaSourceFactory(okHttpFactory))
+            .build()
+    }
+
+    LaunchedEffect(streamResult, onlineSubtitles, localSubtitles) {
+        if (streamResult != null) {
+            val resumeAt = if (exoPlayer.currentPosition > 0L) exoPlayer.currentPosition else initialPositionMs
+            val okHttpFactory = OkHttpDataSource.Factory(NetworkModule.okHttpClient)
+                .setDefaultRequestProperties(streamResult.headers)
+
+            val allSubs = (localSubtitles + onlineSubtitles + streamResult.subtitles)
+                .distinctBy { it.url }
+
+            val subtitleConfigs = allSubs.map { sub ->
+                val mime = when {
+                    sub.url.lowercase().contains(".vtt") -> MimeTypes.TEXT_VTT
+                    else -> MimeTypes.APPLICATION_SUBRIP
+                }
+                Media3Item.SubtitleConfiguration.Builder(Uri.parse(sub.url))
+                    .setMimeType(mime)
+                    .setLanguage(sub.language)
+                    .setLabel(sub.label)
+                    .build()
+            }
+
+            val mediaItem = Media3Item.Builder()
+                .setUri(streamResult.streamUrl)
+                .setSubtitleConfigurations(subtitleConfigs)
+                .build()
+
+            exoPlayer.setMediaSource(
+                DefaultMediaSourceFactory(okHttpFactory).createMediaSource(mediaItem)
+            )
+            exoPlayer.prepare()
+            if (resumeAt > 0L) {
+                exoPlayer.seekTo(resumeAt)
+            }
+            exoPlayer.playWhenReady = true
+        }
+    }
+
+    fun refreshTracksFromPlayer(tracks: Tracks) {
+        val qList = mutableListOf<VideoQualityOption>()
+        val sList = mutableListOf<SubtitleTrackOption>()
+        var activeSub = -1
+
+        tracks.groups.forEachIndexed { gIdx, group ->
+            when (group.type) {
+                C.TRACK_TYPE_VIDEO -> {
+                    for (i in 0 until group.length) {
+                        val fmt = group.getTrackFormat(i)
+                        if (fmt.height > 0 && qList.none { it.height == fmt.height }) {
+                            qList.add(VideoQualityOption("${fmt.height}p", fmt.height, fmt.width))
+                        }
+                    }
+                }
+                C.TRACK_TYPE_TEXT -> {
+                    for (i in 0 until group.length) {
+                        val fmt = group.getTrackFormat(i)
+                        val label = fmt.label ?: fmt.language?.uppercase() ?: "Subtitle ${sList.size + 1}"
+                        val idx = sList.size
+                        sList.add(SubtitleTrackOption(label, gIdx, i))
+                        if (group.isTrackSelected(i)) {
+                            activeSub = idx
+                        }
+                    }
+                }
+            }
+        }
+        qualityOptions = qList.sortedByDescending { it.height }
+        subtitleOptions = sList
+        selectedSubtitleIdx = activeSub
+
+        if (!appliedDefaultTracks && (qList.isNotEmpty() || sList.isNotEmpty())) {
+            appliedDefaultTracks = true
+            val builder = exoPlayer.trackSelectionParameters.buildUpon()
+            var changed = false
+
+            if (defaultQualityHeight > 0 && qList.isNotEmpty()) {
+                val match = qList.minByOrNull { kotlin.math.abs(it.height - defaultQualityHeight) }
+                if (match != null) {
+                    selectedQualityHeight = match.height
+                    builder.setMaxVideoSize(match.width, match.height)
+                    changed = true
+                }
+            }
+
+            if (defaultSubtitleLang == "off") {
+                builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                selectedSubtitleIdx = -1
+                changed = true
+            } else if (sList.isNotEmpty()) {
+                val targetPrefixes = if (defaultSubtitleLang == "si") listOf("සිංහල", "SIN", "SI") else listOf("ENGLISH", "ENG", "EN")
+                val matchIdx = sList.indexOfFirst { opt ->
+                    targetPrefixes.any { p -> opt.label.uppercase().contains(p.uppercase()) }
+                }
+                if (matchIdx >= 0) {
+                    val opt = sList[matchIdx]
+                    val group = tracks.groups[opt.groupIndex].mediaTrackGroup
+                    builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                    builder.setOverrideForType(TrackSelectionOverride(group, opt.trackIndex))
+                    selectedSubtitleIdx = matchIdx
+                    changed = true
+                }
+            }
+            if (changed) {
+                exoPlayer.trackSelectionParameters = builder.build()
+            }
+        }
+    }
+
+    DisposableEffect(exoPlayer) {
+        val listener = object : Player.Listener {
+            override fun onIsPlayingChanged(playing: Boolean) {
+                isPlaying = playing
+                if (playing) {
+                    isBuffering = false
+                }
+            }
+
+            override fun onPlaybackStateChanged(playbackState: Int) {
+                isBuffering = playbackState == Player.STATE_BUFFERING && !exoPlayer.isPlaying
+                if (playbackState == Player.STATE_READY) {
+                    isBuffering = false
+                    duration = exoPlayer.duration.coerceAtLeast(0L)
+                    playerError = null
+                    refreshTracksFromPlayer(exoPlayer.currentTracks)
+                }
+            }
+
+            override fun onTracksChanged(tracks: Tracks) {
+                refreshTracksFromPlayer(tracks)
+            }
+
+            override fun onPlayerError(error: PlaybackException) {
+                isBuffering = false
+                playerError = "Playback failed (${error.errorCodeName})."
+            }
+        }
+        exoPlayer.addListener(listener)
+        onDispose {
+            onProgressUpdate(exoPlayer.currentPosition, exoPlayer.duration.coerceAtLeast(0L))
+            exoPlayer.removeListener(listener)
+            exoPlayer.release()
+        }
+    }
+
+    LaunchedEffect(exoPlayer) {
+        while (true) {
+            currentPos = exoPlayer.currentPosition.coerceAtLeast(0L)
+            duration = exoPlayer.duration.coerceAtLeast(0L)
+            if (duration > 0L) {
+                onProgressUpdate(currentPos, duration)
+            }
+            delay(500L)
+        }
+    }
+
+    LaunchedEffect(showControls, isPlaying, showQualityMenu, showSubtitleMenu, showSpeedMenu) {
+        if (showControls && isPlaying && !showQualityMenu && !showSubtitleMenu && !showSpeedMenu) {
+            delay(5000L)
+            showControls = false
+        }
+    }
+
+    LaunchedEffect(showControls, streamResult) {
+        if (showControls && streamResult != null && !isLocked && !isInPipMode) {
+            delay(100L)
+            runCatching { playPauseFocusRequester.requestFocus() }
+        }
+    }
+
+    LaunchedEffect(remoteControlEvents, exoPlayer) {
+        remoteControlEvents?.collect { ctrl ->
+            when (ctrl) {
+                "TOGGLE_PLAY" -> if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                "SEEK_BACKWARD" -> exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                "SEEK_FORWARD" -> exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L)
+                "STOP" -> onBack()
+            }
+        }
+    }
+
+    val activeError = errorMessage ?: playerError ?: allServersFailedError
+
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .then(if (!showControls && activeError == null) Modifier.focusable() else Modifier)
+            .onKeyEvent { event ->
+                if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                    val code = event.nativeKeyEvent.keyCode
+                    when {
+                        code == KeyEvent.KEYCODE_BACK -> {
+                            when {
+                                showQualityMenu || showSubtitleMenu || showSpeedMenu -> {
+                                    showQualityMenu = false
+                                    showSubtitleMenu = false
+                                    showSpeedMenu = false
+                                }
+                                showControls && streamResult != null && activeError == null -> {
+                                    showControls = false
+                                }
+                                else -> onBack()
+                            }
+                            true
+                        }
+                        code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
+                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            showControls = true
+                            true
+                        }
+                        code == KeyEvent.KEYCODE_MEDIA_REWIND -> {
+                            exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                            showControls = true
+                            true
+                        }
+                        code == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD -> {
+                            exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L)
+                            showControls = true
+                            true
+                        }
+                        !showControls && activeError == null && streamResult != null -> {
+                            when (code) {
+                                KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
+                                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                    showControls = true
+                                    true
+                                }
+                                KeyEvent.KEYCODE_DPAD_LEFT -> {
+                                    exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                                    showControls = true
+                                    true
+                                }
+                                KeyEvent.KEYCODE_DPAD_RIGHT -> {
+                                    exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L)
+                                    showControls = true
+                                    true
+                                }
+                                KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
+                                    showControls = true
+                                    true
+                                }
+                                else -> false
+                            }
+                        }
+                        else -> false
+                    }
+                } else false
+            }
+            .pointerInput(isLocked) {
+                detectTapGestures(
+                    onTap = { showControls = !showControls },
+                    onDoubleTap = { offset ->
+                        if (!isLocked) {
+                            if (offset.x < size.width / 2f) {
+                                exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
+                            } else {
+                                exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L)
+                            }
+                        }
+                    }
+                )
+            }
+    ) {
+        if (streamResult == null && candidateServers.isNotEmpty() && allServersFailedError == null) {
+            val activeServer = candidateServers.getOrElse(selectedServerIndex) { candidateServers.first() }
+            key(selectedServerIndex, activeServer.second, retryNonce) {
+                AndroidView(
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            layoutParams = FrameLayout.LayoutParams(1, 1)
+                            configureAdBlockedSnifferWebView(
+                                webView = this,
+                                targetUrl = activeServer.second,
+                                sourceLabel = activeServer.first,
+                                onStreamDetected = onStreamExtracted,
+                                onLoadError = { err -> advanceOrFail(err) }
+                            )
+                        }
+                    },
+                    modifier = Modifier.size(1.dp)
+                )
+            }
+        }
+
+        if (streamResult != null) {
+            AndroidView(
+                factory = { ctx ->
+                    PlayerView(ctx).apply {
+                        player = exoPlayer
+                        useController = false
+                        subtitleView?.apply {
+                            setStyle(
+                                CaptionStyleCompat(
+                                    android.graphics.Color.WHITE,
+                                    android.graphics.Color.argb(150, 0, 0, 0),
+                                    android.graphics.Color.TRANSPARENT,
+                                    CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+                                    android.graphics.Color.BLACK,
+                                    null
+                                )
+                            )
+                            setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+                        }
+                        layoutParams = FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT
+                        )
+                    }
+                },
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+
+        if (activeError == null && (streamResult == null || (isBuffering && exoPlayer.playWhenReady && !isPlaying))) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = if (streamResult == null) 0.92f else 0.35f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                    CircularProgressIndicator(color = Color(0xFFE50914))
+                    Spacer(modifier = Modifier.height(12.dp))
+                    Text(
+                        text = if (streamResult == null) {
+                            "Finding working stream (${selectedServerIndex + 1}/${candidateServers.size})..."
+                        } else "Buffering...",
+                        color = Color.White,
+                        fontSize = 14.sp
+                    )
+                }
+            }
+        }
+
+        // Sleek Netflix-style Controls Overlay (hidden cleanly in PiP mode)
+        AnimatedVisibility(
+            visible = showControls && activeError == null && !isInPipMode,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.fillMaxSize()
+        ) {
+            if (isLocked) {
+                Box(modifier = Modifier.fillMaxSize().padding(20.dp)) {
+                    Surface(
+                        color = Color.Black.copy(alpha = 0.65f),
+                        shape = CircleShape,
+                        modifier = Modifier
+                            .align(Alignment.BottomStart)
+                            .focusable()
+                            .clickable { isLocked = false }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.Lock, contentDescription = "Unlock", tint = Color(0xFFE50914), modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Tap to Unlock", color = Color.White, fontSize = 12.sp)
+                        }
+                    }
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(
+                            Brush.verticalGradient(
+                                colors = listOf(
+                                    Color.Black.copy(alpha = 0.78f),
+                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.88f)
+                                )
+                            )
+                        )
+                        .padding(horizontal = 20.dp, vertical = 14.dp)
+                ) {
+                    // Top Bar
+                    Row(
+                        modifier = Modifier.fillMaxWidth().align(Alignment.TopStart),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        FocusablePlayerIcon(
+                            onClick = onBack,
+                            shape = CircleShape,
+                            modifier = Modifier.size(44.dp)
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                        }
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            if (!subtitleText.isNullOrBlank()) {
+                                Text(subtitleText, color = Color.LightGray, fontSize = 12.sp)
+                            }
+                        }
+                        if (streamResult != null) {
+                            if (hasPairedTv) {
+                                FocusablePlayerIcon(
+                                    onClick = { onCastToTv(exoPlayer.currentPosition) },
+                                    shape = CircleShape,
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(Icons.Default.Cast, contentDescription = "Watch on TV", tint = Color(0xFF58A6FF))
+                                }
+                            }
+                            FocusablePlayerIcon(
+                                onClick = { isLocked = true },
+                                shape = CircleShape,
+                                modifier = Modifier.size(44.dp)
+                            ) {
+                                Icon(Icons.Default.LockOpen, contentDescription = "Lock", tint = Color.White)
+                            }
+                        }
+                    }
+
+                    // Center Play / Pause / Seek (Explicitly focusable for TV D-Pad!)
+                    if (streamResult != null) {
+                        Row(
+                            modifier = Modifier.align(Alignment.Center),
+                            horizontalArrangement = Arrangement.spacedBy(42.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            FocusablePlayerIcon(
+                                onClick = { exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L)) },
+                                shape = CircleShape,
+                                defaultColor = Color.Black.copy(alpha = 0.45f),
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .focusRequester(rewindFocusRequester)
+                                    .focusProperties {
+                                        right = playPauseFocusRequester
+                                        down = speedFocusRequester
+                                    }
+                            ) {
+                                Icon(Icons.Default.Replay10, contentDescription = "Rewind 10s", tint = Color.White, modifier = Modifier.size(32.dp))
+                            }
+                            FocusablePlayerIcon(
+                                onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
+                                shape = CircleShape,
+                                defaultColor = Color(0xFFE50914).copy(alpha = 0.9f),
+                                modifier = Modifier
+                                    .size(72.dp)
+                                    .focusRequester(playPauseFocusRequester)
+                                    .focusProperties {
+                                        left = rewindFocusRequester
+                                        right = forwardFocusRequester
+                                        down = qualityFocusRequester
+                                    }
+                            ) {
+                                Icon(
+                                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = if (isPlaying) "Pause" else "Play",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(42.dp)
+                                )
+                            }
+                            FocusablePlayerIcon(
+                                onClick = { exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L) },
+                                shape = CircleShape,
+                                defaultColor = Color.Black.copy(alpha = 0.45f),
+                                modifier = Modifier
+                                    .size(56.dp)
+                                    .focusRequester(forwardFocusRequester)
+                                    .focusProperties {
+                                        left = playPauseFocusRequester
+                                        down = subtitleFocusRequester
+                                    }
+                            ) {
+                                Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(32.dp))
+                            }
+                        }
+
+                        // Bottom Bar: Live Thin Seekbar + Speed + Quality + Subtitles + Next Ep
+                        Column(modifier = Modifier.fillMaxWidth().align(Alignment.BottomCenter)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(formatTime(currentPos), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.Medium)
+                                val progress = if (duration > 0L) (currentPos.toFloat() / duration.toFloat()).coerceIn(0f, 1f) else 0f
+                                Slider(
+                                    value = progress,
+                                    onValueChange = { frac ->
+                                        if (duration > 0L) exoPlayer.seekTo((frac * duration).toLong())
+                                    },
+                                    thumb = {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(12.dp)
+                                                .clip(CircleShape)
+                                                .background(Color(0xFFE50914))
+                                        )
+                                    },
+                                    track = {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(3.dp)
+                                                .clip(RoundedCornerShape(2.dp))
+                                                .background(Color.White.copy(alpha = 0.28f))
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(progress)
+                                                    .height(3.dp)
+                                                    .background(Color(0xFFE50914))
+                                            )
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f).padding(horizontal = 10.dp)
+                                )
+                                Text(formatTime(duration), color = Color.LightGray, fontSize = 12.sp)
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                FocusablePlayerPill(
+                                    onClick = { showSpeedMenu = true },
+                                    modifier = Modifier
+                                        .focusRequester(speedFocusRequester)
+                                        .focusProperties {
+                                            up = rewindFocusRequester
+                                            right = qualityFocusRequester
+                                        }
+                                ) {
+                                    Icon(Icons.Default.Speed, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text("${playbackSpeed}x", color = Color.White, fontSize = 12.sp)
+                                }
+                                FocusablePlayerPill(
+                                    onClick = {
+                                        refreshTracksFromPlayer(exoPlayer.currentTracks)
+                                        showQualityMenu = true
+                                    },
+                                    modifier = Modifier
+                                        .focusRequester(qualityFocusRequester)
+                                        .focusProperties {
+                                            up = playPauseFocusRequester
+                                            left = speedFocusRequester
+                                            right = subtitleFocusRequester
+                                        }
+                                ) {
+                                    Icon(Icons.Default.HighQuality, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(if (selectedQualityHeight == 0) "Quality: Auto" else "${selectedQualityHeight}p", color = Color.White, fontSize = 12.sp)
+                                }
+                                FocusablePlayerPill(
+                                    onClick = {
+                                        refreshTracksFromPlayer(exoPlayer.currentTracks)
+                                        showSubtitleMenu = true
+                                    },
+                                    modifier = Modifier
+                                        .focusRequester(subtitleFocusRequester)
+                                        .focusProperties {
+                                            up = forwardFocusRequester
+                                            left = qualityFocusRequester
+                                            if (hasNextEpisode) right = nextEpFocusRequester
+                                        }
+                                ) {
+                                    Icon(
+                                        Icons.Default.ClosedCaption,
+                                        contentDescription = null,
+                                        tint = if (selectedSubtitleIdx >= 0) Color(0xFFE50914) else Color.White,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Spacer(Modifier.width(5.dp))
+                                    val subCount = maxOf(subtitleOptions.size, onlineSubtitles.size + localSubtitles.size)
+                                    Text("Subtitles ($subCount)", color = Color.White, fontSize = 12.sp)
+                                }
+                                if (hasNextEpisode) {
+                                    FocusablePlayerPill(
+                                        onClick = onNextEpisode,
+                                        modifier = Modifier
+                                            .focusRequester(nextEpFocusRequester)
+                                            .focusProperties {
+                                                up = forwardFocusRequester
+                                                left = subtitleFocusRequester
+                                            }
+                                    ) {
+                                        Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text("Next Ep", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        if (showQualityMenu) {
+            TrackPickerOverlay(
+                title = "Video Quality",
+                items = listOf("Auto (Best)") + qualityOptions.map { it.label },
+                selectedIndex = if (selectedQualityHeight == 0) 0 else {
+                    val idx = qualityOptions.indexOfFirst { it.height == selectedQualityHeight }
+                    if (idx >= 0) idx + 1 else 0
+                },
+                onSelect = { idx ->
+                    val builder = exoPlayer.trackSelectionParameters.buildUpon()
+                    if (idx == 0) {
+                        selectedQualityHeight = 0
+                        builder.clearVideoSizeConstraints()
+                    } else {
+                        val opt = qualityOptions[idx - 1]
+                        selectedQualityHeight = opt.height
+                        builder.setMaxVideoSize(opt.width, opt.height)
+                    }
+                    exoPlayer.trackSelectionParameters = builder.build()
+                    showQualityMenu = false
+                },
+                onDismiss = { showQualityMenu = false }
+            )
+        }
+
+        if (showSpeedMenu) {
+            val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
+            TrackPickerOverlay(
+                title = "Playback Speed",
+                items = speeds.map { "${it}x" },
+                selectedIndex = speeds.indexOf(playbackSpeed).coerceAtLeast(2),
+                onSelect = { idx ->
+                    playbackSpeed = speeds[idx]
+                    exoPlayer.setPlaybackSpeed(playbackSpeed)
+                    showSpeedMenu = false
+                },
+                onDismiss = { showSpeedMenu = false }
+            )
+        }
+
+        if (showSubtitleMenu) {
+            TrackPickerOverlay(
+                title = "Subtitles (Sinhala / English)",
+                items = listOf("Off") + subtitleOptions.map { it.label },
+                selectedIndex = if (selectedSubtitleIdx < 0) 0 else selectedSubtitleIdx + 1,
+                extraActionLabel = "Load .SRT / .VTT from Phone",
+                onExtraAction = {
+                    showSubtitleMenu = false
+                    localSubLauncher.launch(arrayOf("*/*"))
+                },
+                onSelect = { idx ->
+                    val builder = exoPlayer.trackSelectionParameters.buildUpon()
+                    if (idx == 0) {
+                        selectedSubtitleIdx = -1
+                        builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                    } else {
+                        val opt = subtitleOptions[idx - 1]
+                        selectedSubtitleIdx = idx - 1
+                        val group = exoPlayer.currentTracks.groups[opt.groupIndex].mediaTrackGroup
+                        builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                        builder.setOverrideForType(TrackSelectionOverride(group, opt.trackIndex))
+                    }
+                    exoPlayer.trackSelectionParameters = builder.build()
+                    showSubtitleMenu = false
+                },
+                onDismiss = { showSubtitleMenu = false }
+            )
+        }
+
+        if (activeError != null) {
+            val retryFocusRequester = remember { FocusRequester() }
+            val backFocusRequester = remember { FocusRequester() }
+            var retryFocused by remember { mutableStateOf(false) }
+            var backFocused by remember { mutableStateOf(false) }
+
+            LaunchedEffect(activeError) {
+                delay(80L)
+                runCatching { retryFocusRequester.requestFocus() }
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.92f)),
+                contentAlignment = Alignment.Center
+            ) {
+                Column(
+                    modifier = Modifier.padding(24.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Text(activeError, color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center)
+                    Spacer(modifier = Modifier.height(18.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
+                        Surface(
+                            color = Color(0xFFE50914),
+                            shape = RoundedCornerShape(10.dp),
+                            border = if (retryFocused) BorderStroke(2.5.dp, Color.White) else null,
+                            modifier = Modifier
+                                .focusRequester(retryFocusRequester)
+                                .focusProperties { right = backFocusRequester }
+                                .onFocusChanged { retryFocused = it.isFocused }
+                                .focusable()
+                                .clickable {
+                                    allServersFailedError = null
+                                    playerError = null
+                                    retryNonce++
+                                    onSwitchServer(0)
+                                }
+                        ) {
+                            Text(
+                                "Retry",
+                                color = Color.White,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+                            )
+                        }
+                        Surface(
+                            color = if (backFocused) Color(0xFF3A3A48) else Color(0xFF1F1F28),
+                            shape = RoundedCornerShape(10.dp),
+                            border = BorderStroke(if (backFocused) 2.5.dp else 1.dp, if (backFocused) Color.White else Color.Gray),
+                            modifier = Modifier
+                                .focusRequester(backFocusRequester)
+                                .focusProperties { left = retryFocusRequester }
+                                .onFocusChanged { backFocused = it.isFocused }
+                                .focusable()
+                                .clickable { onBack() }
+                        ) {
+                            Text(
+                                "Back",
+                                color = Color.White,
+                                fontWeight = FontWeight.SemiBold,
+                                modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun FocusablePlayerIcon(
+    onClick: () -> Unit,
+    shape: Shape,
+    modifier: Modifier = Modifier,
+    defaultColor: Color = Color.Transparent,
+    content: @Composable () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    Surface(
+        color = if (isFocused && defaultColor == Color.Transparent) Color.White.copy(alpha = 0.22f) else defaultColor,
+        shape = shape,
+        border = if (isFocused) BorderStroke(2.dp, Color.White) else null,
+        modifier = modifier
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusable()
+            .clickable { onClick() }
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun FocusablePlayerPill(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    Surface(
+        color = if (isFocused) Color.White.copy(alpha = 0.22f) else Color.Transparent,
+        shape = RoundedCornerShape(8.dp),
+        border = if (isFocused) BorderStroke(1.5.dp, Color.White) else null,
+        modifier = modifier
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusable()
+            .clickable { onClick() }
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            content()
+        }
+    }
+}
+
+@Composable
+private fun TrackPickerOverlay(
+    title: String,
+    items: List<String>,
+    selectedIndex: Int,
+    extraActionLabel: String? = null,
+    onExtraAction: (() -> Unit)? = null,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val firstItemFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(60L)
+        runCatching { firstItemFocus.requestFocus() }
+    }
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black.copy(alpha = 0.65f))
+            .clickable { onDismiss() },
+        contentAlignment = Alignment.Center
+    ) {
+        Surface(
+            color = Color(0xFF181822),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier
+                .width(340.dp)
+                .clickable(enabled = false) {}
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(title, color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Spacer(Modifier.height(10.dp))
+                LazyColumn(modifier = Modifier.heightIn(max = 210.dp)) {
+                    itemsIndexed(items) { idx, label ->
+                        var itemFocused by remember { mutableStateOf(false) }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (idx == 0) Modifier.focusRequester(firstItemFocus) else Modifier)
+                                .background(
+                                    if (itemFocused) Color.White.copy(alpha = 0.14f) else Color.Transparent,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .onFocusChanged { itemFocused = it.isFocused }
+                                .focusable()
+                                .clickable { onSelect(idx) }
+                                .padding(vertical = 4.dp, horizontal = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = idx == selectedIndex,
+                                onClick = { onSelect(idx) },
+                                colors = RadioButtonDefaults.colors(selectedColor = Color(0xFFE50914))
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(label, color = Color.White, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        }
+                    }
+                }
+                if (extraActionLabel != null && onExtraAction != null) {
+                    Spacer(Modifier.height(8.dp))
+                    OutlinedButton(
+                        onClick = onExtraAction,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Icon(Icons.Default.FolderOpen, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(extraActionLabel, color = Color.White, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatTime(ms: Long): String {
+    val totalSec = (ms / 1000L).coerceAtLeast(0L)
+    val h = totalSec / 3600
+    val m = (totalSec % 3600) / 60
+    val s = totalSec % 60
+    return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
+}

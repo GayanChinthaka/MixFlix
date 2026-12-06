@@ -1,0 +1,238 @@
+package com.pokerlanka.mixflix.core.network
+
+import com.google.gson.annotations.SerializedName
+import com.pokerlanka.mixflix.core.adblock.AdBlockEngine
+import com.pokerlanka.mixflix.core.model.Episode
+import com.pokerlanka.mixflix.core.model.MediaDetails
+import com.pokerlanka.mixflix.core.model.MediaItem
+import com.pokerlanka.mixflix.core.model.MediaType
+import com.pokerlanka.mixflix.core.model.SeasonSummary
+import okhttp3.OkHttpClient
+import okhttp3.Response
+import retrofit2.Retrofit
+import retrofit2.converter.gson.GsonConverterFactory
+import retrofit2.http.GET
+import retrofit2.http.Path
+import retrofit2.http.Query
+
+private const val TMDB_BASE_URL = "https://api.themoviedb.org/3/"
+private const val TMDB_API_KEY = "90b2cae8d7161e8ba0f3836240d7d352"
+private const val IMAGE_BASE_W500 = "https://image.tmdb.org/t/p/w500"
+private const val IMAGE_BASE_ORIGINAL = "https://image.tmdb.org/t/p/original"
+
+interface TmdbApi {
+    @GET("trending/movie/week")
+    suspend fun trendingMovies(@Query("api_key") key: String = TMDB_API_KEY, @Query("page") page: Int = 1): TmdbListResponse
+
+    @GET("trending/tv/week")
+    suspend fun trendingTv(@Query("api_key") key: String = TMDB_API_KEY, @Query("page") page: Int = 1): TmdbListResponse
+
+    @GET("movie/popular")
+    suspend fun popularMovies(@Query("api_key") key: String = TMDB_API_KEY, @Query("page") page: Int = 1): TmdbListResponse
+
+    @GET("tv/popular")
+    suspend fun popularTv(@Query("api_key") key: String = TMDB_API_KEY, @Query("page") page: Int = 1): TmdbListResponse
+
+    @GET("movie/top_rated")
+    suspend fun topRatedMovies(@Query("api_key") key: String = TMDB_API_KEY, @Query("page") page: Int = 1): TmdbListResponse
+
+    @GET("search/multi")
+    suspend fun searchMulti(
+        @Query("query") query: String,
+        @Query("api_key") key: String = TMDB_API_KEY,
+        @Query("page") page: Int = 1
+    ): TmdbListResponse
+
+    @GET("movie/{id}")
+    suspend fun movieDetails(@Path("id") id: Int, @Query("api_key") key: String = TMDB_API_KEY): TmdbDetailsDto
+
+    @GET("tv/{id}")
+    suspend fun tvDetails(@Path("id") id: Int, @Query("api_key") key: String = TMDB_API_KEY): TmdbDetailsDto
+
+    @GET("tv/{id}/season/{season}")
+    suspend fun tvSeason(
+        @Path("id") id: Int,
+        @Path("season") season: Int,
+        @Query("api_key") key: String = TMDB_API_KEY
+    ): TmdbSeasonDto
+
+    @GET("{type}/{id}/external_ids")
+    suspend fun externalIds(
+        @Path("type") type: String,
+        @Path("id") id: Int,
+        @Query("api_key") key: String = TMDB_API_KEY
+    ): TmdbExternalIdsDto
+}
+
+data class TmdbExternalIdsDto(
+    @SerializedName("imdb_id") val imdbId: String? = null
+)
+
+data class TmdbListResponse(
+    val results: List<TmdbMediaDto> = emptyList()
+)
+
+data class TmdbMediaDto(
+    val id: Int,
+    val title: String? = null,
+    val name: String? = null,
+    val overview: String? = null,
+    @SerializedName("poster_path") val posterPath: String? = null,
+    @SerializedName("backdrop_path") val backdropPath: String? = null,
+    @SerializedName("release_date") val releaseDate: String? = null,
+    @SerializedName("first_air_date") val firstAirDate: String? = null,
+    @SerializedName("vote_average") val voteAverage: Double = 0.0,
+    @SerializedName("media_type") val mediaType: String? = null,
+    @SerializedName("genre_ids") val genreIds: List<Int> = emptyList()
+)
+
+data class TmdbGenreDto(val id: Int, val name: String)
+
+data class TmdbSeasonSummaryDto(
+    @SerializedName("season_number") val seasonNumber: Int,
+    val name: String? = null,
+    @SerializedName("episode_count") val episodeCount: Int = 0
+)
+
+data class TmdbDetailsDto(
+    val id: Int,
+    val title: String? = null,
+    val name: String? = null,
+    val overview: String? = null,
+    @SerializedName("poster_path") val posterPath: String? = null,
+    @SerializedName("backdrop_path") val backdropPath: String? = null,
+    @SerializedName("release_date") val releaseDate: String? = null,
+    @SerializedName("first_air_date") val firstAirDate: String? = null,
+    @SerializedName("vote_average") val voteAverage: Double = 0.0,
+    val runtime: Int? = null,
+    @SerializedName("episode_run_time") val episodeRunTime: List<Int>? = null,
+    val genres: List<TmdbGenreDto> = emptyList(),
+    val seasons: List<TmdbSeasonSummaryDto>? = null
+)
+
+data class TmdbEpisodeDto(
+    val id: Int,
+    @SerializedName("episode_number") val episodeNumber: Int,
+    @SerializedName("season_number") val seasonNumber: Int,
+    val name: String? = null,
+    val overview: String? = null,
+    @SerializedName("still_path") val stillPath: String? = null,
+    val runtime: Int? = null
+)
+
+data class TmdbSeasonDto(
+    val episodes: List<TmdbEpisodeDto> = emptyList()
+)
+
+object NetworkModule {
+    val okHttpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .addInterceptor { chain ->
+                val req = chain.request()
+                val url = req.url.toString()
+                if (AdBlockEngine.shouldBlock(url)) {
+                    Response.Builder()
+                        .request(req)
+                        .protocol(okhttp3.Protocol.HTTP_1_1)
+                        .code(204)
+                        .message("Blocked by Moviepire AdBlock")
+                        .body(okhttp3.ResponseBody.create(null, ByteArray(0)))
+                        .build()
+                } else {
+                    chain.proceed(req)
+                }
+            }
+            .build()
+    }
+
+    val tmdbApi: TmdbApi by lazy {
+        Retrofit.Builder()
+            .baseUrl(TMDB_BASE_URL)
+            .client(okHttpClient)
+            .addConverterFactory(GsonConverterFactory.create())
+            .build()
+            .create(TmdbApi::class.java)
+    }
+}
+
+class TmdbRepository(private val api: TmdbApi = NetworkModule.tmdbApi) {
+
+    suspend fun getTrendingMovies(): List<MediaItem> =
+        api.trendingMovies().results.mapNotNull { it.toMediaItem(MediaType.MOVIE) }
+
+    suspend fun getTrendingTv(): List<MediaItem> =
+        api.trendingTv().results.mapNotNull { it.toMediaItem(MediaType.TV) }
+
+    suspend fun getPopularMovies(): List<MediaItem> =
+        api.popularMovies().results.mapNotNull { it.toMediaItem(MediaType.MOVIE) }
+
+    suspend fun getPopularTv(): List<MediaItem> =
+        api.popularTv().results.mapNotNull { it.toMediaItem(MediaType.TV) }
+
+    suspend fun getTopRatedMovies(): List<MediaItem> =
+        api.topRatedMovies().results.mapNotNull { it.toMediaItem(MediaType.MOVIE) }
+
+    suspend fun search(query: String): List<MediaItem> {
+        if (query.isBlank()) return emptyList()
+        return api.searchMulti(query.trim()).results.mapNotNull { dto ->
+            when (dto.mediaType) {
+                "movie" -> dto.toMediaItem(MediaType.MOVIE)
+                "tv" -> dto.toMediaItem(MediaType.TV)
+                else -> null
+            }
+        }
+    }
+
+    suspend fun getDetails(id: Int, type: MediaType): MediaDetails {
+        val dto = when (type) {
+            MediaType.MOVIE -> api.movieDetails(id)
+            MediaType.TV -> api.tvDetails(id)
+        }
+        return MediaDetails(
+            id = dto.id,
+            title = dto.title ?: dto.name ?: "Untitled",
+            overview = dto.overview.orEmpty(),
+            posterUrl = dto.posterPath?.let { "$IMAGE_BASE_W500$it" },
+            backdropUrl = dto.backdropPath?.let { "$IMAGE_BASE_ORIGINAL$it" },
+            releaseYear = (dto.releaseDate ?: dto.firstAirDate)?.take(4).orEmpty(),
+            rating = dto.voteAverage,
+            runtimeMinutes = dto.runtime ?: dto.episodeRunTime?.firstOrNull(),
+            genres = dto.genres.map { it.name },
+            mediaType = type,
+            seasons = dto.seasons.orEmpty()
+                .filter { it.seasonNumber > 0 }
+                .map { SeasonSummary(it.seasonNumber, it.name ?: "Season ${it.seasonNumber}", it.episodeCount) }
+        )
+    }
+
+    suspend fun getImdbId(id: Int, type: MediaType): String? =
+        runCatching { api.externalIds(type.apiPath, id).imdbId }.getOrNull()
+
+    suspend fun getEpisodes(tvId: Int, seasonNumber: Int): List<Episode> =
+        api.tvSeason(tvId, seasonNumber).episodes.map { ep ->
+            Episode(
+                id = ep.id,
+                episodeNumber = ep.episodeNumber,
+                seasonNumber = ep.seasonNumber,
+                name = ep.name ?: "Episode ${ep.episodeNumber}",
+                overview = ep.overview.orEmpty(),
+                stillUrl = ep.stillPath?.let { "$IMAGE_BASE_W500$it" },
+                runtimeMinutes = ep.runtime
+            )
+        }
+
+    private fun TmdbMediaDto.toMediaItem(defaultType: MediaType): MediaItem? {
+        val resolvedTitle = title ?: name ?: return null
+        return MediaItem(
+            id = id,
+            title = resolvedTitle,
+            overview = overview.orEmpty(),
+            posterUrl = posterPath?.let { "$IMAGE_BASE_W500$it" },
+            backdropUrl = backdropPath?.let { "$IMAGE_BASE_ORIGINAL$it" },
+            releaseYear = (releaseDate ?: firstAirDate)?.take(4).orEmpty(),
+            rating = voteAverage,
+            mediaType = defaultType,
+            genreIds = genreIds
+        )
+    }
+}

@@ -1,0 +1,73 @@
+package com.pokerlanka.mixflix.core.model
+
+enum class MediaType(val apiPath: String) {
+    MOVIE("movie"),
+    TV("tv")
+}
+
+data class MediaItem(
+    val id: Int,
+    val title: String,
+    val overview: String,
+    val posterUrl: String?,
+    val backdropUrl: String?,
+    val releaseYear: String,
+    val rating: Double,
+    val mediaType: MediaType,
+    val genreIds: List<Int> = emptyList()
+)
+
+data class SeasonSummary(
+    val seasonNumber: Int,
+    val name: String,
+    val episodeCount: Int
+)
+
+data class Episode(
+    val id: Int,
+    val episodeNumber: Int,
+    val seasonNumber: Int,
+    val name: String,
+    val overview: String,
+    val stillUrl: String?,
+    val runtimeMinutes: Int?
+)
+
+data class MediaDetails(
+    val id: Int,
+    val title: String,
+    val overview: String,
+    val posterUrl: String?,
+    val backdropUrl: String?,
+    val releaseYear: String,
+    val rating: Double,
+    val runtimeMinutes: Int?,
+    val genres: List<String>,
+    val mediaType: MediaType,
+    val seasons: List<SeasonSummary> = emptyList()
+)
+
+enum class SourceProvider(val displayName: String, val baseUrl: String) {
+    MOVIEPIRE("Moviepire (moviepire.sc)", "https://moviepire.sc"),
+    FILMPIRE("Filmpire (filmpire.cc)", "https://www.filmpire.cc"),
+    CUSTOM("Custom Site URL", "")
+}
+
+data class CustomSiteConfig(
+    val id: String,
+    val name: String,
+    val baseUrl: String
+)
+
+data class SubtitleTrack(
+    val url: String,
+    val label: String,
+    val language: String = "en"
+)
+
+data class StreamResult(
+    val streamUrl: String,
+    val headers: Map<String, String> = emptyMap(),
+    val subtitles: List<SubtitleTrack> = emptyList(),
+    val sourceLabel: String = ""
+)

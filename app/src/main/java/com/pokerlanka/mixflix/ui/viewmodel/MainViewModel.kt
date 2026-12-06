@@ -1,0 +1,490 @@
+package com.pokerlanka.mixflix.ui.viewmodel
+
+import android.app.Application
+import android.content.res.Configuration
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.pokerlanka.mixflix.core.adblock.AdBlockEngine
+import com.pokerlanka.mixflix.core.database.AppDatabase
+import com.pokerlanka.mixflix.core.database.WatchHistoryEntity
+import com.pokerlanka.mixflix.core.database.WatchlistEntity
+import com.pokerlanka.mixflix.core.model.Episode
+import com.pokerlanka.mixflix.core.model.MediaDetails
+import com.pokerlanka.mixflix.core.model.MediaItem
+import com.pokerlanka.mixflix.core.model.MediaType
+import com.pokerlanka.mixflix.core.model.SourceProvider
+import com.pokerlanka.mixflix.core.model.StreamResult
+import com.pokerlanka.mixflix.core.model.SubtitleTrack
+import com.pokerlanka.mixflix.core.network.SubtitleRepository
+import com.pokerlanka.mixflix.core.network.TmdbRepository
+import com.pokerlanka.mixflix.core.player.EmbedUrlBuilder
+import com.pokerlanka.mixflix.core.remote.PlayOnTvRequest
+import com.pokerlanka.mixflix.core.remote.PhoneRemoteClient
+import com.pokerlanka.mixflix.core.remote.TvRemoteServer
+import com.pokerlanka.mixflix.core.settings.AppSettingsRepository
+import com.pokerlanka.mixflix.core.settings.UserSettings
+import com.pokerlanka.mixflix.core.updater.MixFlixUpdater
+import com.pokerlanka.mixflix.core.updater.UpdateCheckState
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+
+data class HomeUiState(
+    val isLoading: Boolean = true,
+    val error: String? = null,
+    val heroItem: MediaItem? = null,
+    val trendingMovies: List<MediaItem> = emptyList(),
+    val trendingTv: List<MediaItem> = emptyList(),
+    val popularMovies: List<MediaItem> = emptyList(),
+    val popularTv: List<MediaItem> = emptyList(),
+    val topRatedMovies: List<MediaItem> = emptyList()
+)
+
+data class DetailsUiState(
+    val isLoading: Boolean = false,
+    val details: MediaDetails? = null,
+    val episodes: List<Episode> = emptyList(),
+    val selectedSeason: Int = 1,
+    val error: String? = null
+)
+
+data class PlayerSessionState(
+    val active: Boolean = false,
+    val mediaId: Int = 0,
+    val mediaType: MediaType = MediaType.MOVIE,
+    val title: String = "",
+    val subtitle: String? = null,
+    val posterUrl: String? = null,
+    val backdropUrl: String? = null,
+    val season: Int = 1,
+    val episode: Int = 1,
+    val totalEpisodesInSeason: Int = 1,
+    val initialPositionMs: Long = 0L,
+    val candidateServers: List<Pair<String, String>> = emptyList(),
+    val selectedServerIndex: Int = 0,
+    val isLoadingStream: Boolean = false,
+    val streamResult: StreamResult? = null,
+    val onlineSubtitles: List<SubtitleTrack> = emptyList(),
+    val error: String? = null
+)
+
+class MainViewModel(application: Application) : AndroidViewModel(application) {
+
+    val isTvDevice: Boolean = (application.resources.configuration.uiMode and
+        Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
+
+    private val repo = TmdbRepository()
+    private val subtitleRepo = SubtitleRepository(application)
+    private val db = AppDatabase.getInstance(application)
+    private val settingsRepo = AppSettingsRepository(application)
+
+    val tvRemoteServer: TvRemoteServer? = if (isTvDevice) TvRemoteServer(application) else null
+    val phoneRemoteClient: PhoneRemoteClient? = if (!isTvDevice) PhoneRemoteClient(application) else null
+
+    val settings: StateFlow<UserSettings> = settingsRepo.settingsFlow
+        .stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
+
+    val watchlist: StateFlow<List<WatchlistEntity>> = db.watchlistDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val watchHistory: StateFlow<List<WatchHistoryEntity>> = db.watchHistoryDao().observeRecent()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private val _updateState = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
+    val updateState: StateFlow<UpdateCheckState> = _updateState.asStateFlow()
+
+    private val _homeState = MutableStateFlow(HomeUiState())
+    val homeState: StateFlow<HomeUiState> = _homeState.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _searchResults = MutableStateFlow<List<MediaItem>>(emptyList())
+    val searchResults: StateFlow<List<MediaItem>> = _searchResults.asStateFlow()
+
+    private val _isSearching = MutableStateFlow(false)
+    val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
+
+    private val _detailsState = MutableStateFlow(DetailsUiState())
+    val detailsState: StateFlow<DetailsUiState> = _detailsState.asStateFlow()
+
+    private val _playerState = MutableStateFlow(PlayerSessionState())
+    val playerState: StateFlow<PlayerSessionState> = _playerState.asStateFlow()
+
+    private var extractJob: Job? = null
+    private var searchJob: Job? = null
+
+    init {
+        loadHome()
+        if (isTvDevice) {
+            tvRemoteServer?.start()
+            viewModelScope.launch {
+                tvRemoteServer?.playRequests?.collect { req ->
+                    playOnThisDevice(
+                        mediaId = req.mediaId,
+                        mediaType = req.mediaType,
+                        title = req.title,
+                        subtitle = if (req.mediaType == MediaType.TV) "S${req.season} • E${req.episode}" else null,
+                        posterUrl = null,
+                        backdropUrl = null,
+                        season = req.season,
+                        episode = req.episode,
+                        sourceOverride = req.source,
+                        customUrlOverride = req.customUrl,
+                        resumePositionMs = req.positionMs,
+                        preloadedStream = req.streamUrl?.let { url ->
+                            StreamResult(streamUrl = url, headers = req.streamHeaders, sourceLabel = "Cast from Phone")
+                        }
+                    )
+                }
+            }
+        } else {
+            phoneRemoteClient?.startDiscovery()
+        }
+    }
+
+    fun loadHome() {
+        viewModelScope.launch {
+            _homeState.value = _homeState.value.copy(isLoading = true, error = null)
+            runCatching {
+                val trendingM = repo.getTrendingMovies()
+                val trendingT = repo.getTrendingTv()
+                val popularM = repo.getPopularMovies()
+                val popularT = repo.getPopularTv()
+                val topRatedM = repo.getTopRatedMovies()
+                HomeUiState(
+                    isLoading = false,
+                    heroItem = trendingM.firstOrNull(),
+                    trendingMovies = trendingM,
+                    trendingTv = trendingT,
+                    popularMovies = popularM,
+                    popularTv = popularT,
+                    topRatedMovies = topRatedM
+                )
+            }.onSuccess {
+                _homeState.value = it
+            }.onFailure { err ->
+                _homeState.value = _homeState.value.copy(
+                    isLoading = false,
+                    error = err.localizedMessage ?: "Failed to load catalog"
+                )
+            }
+        }
+    }
+
+    fun onSearchQueryChanged(query: String) {
+        _searchQuery.value = query
+        searchJob?.cancel()
+        if (query.isBlank()) {
+            _searchResults.value = emptyList()
+            _isSearching.value = false
+            return
+        }
+        searchJob = viewModelScope.launch {
+            kotlinx.coroutines.delay(350)
+            _isSearching.value = true
+            runCatching { repo.search(query) }
+                .onSuccess { _searchResults.value = it }
+            _isSearching.value = false
+        }
+    }
+
+    fun loadDetails(mediaId: Int, mediaType: MediaType) {
+        viewModelScope.launch {
+            _detailsState.value = DetailsUiState(isLoading = true)
+            runCatching {
+                val details = repo.getDetails(mediaId, mediaType)
+                val firstSeason = details.seasons.firstOrNull()?.seasonNumber ?: 1
+                val episodes = if (mediaType == MediaType.TV) {
+                    repo.getEpisodes(mediaId, firstSeason)
+                } else emptyList()
+                DetailsUiState(
+                    isLoading = false,
+                    details = details,
+                    episodes = episodes,
+                    selectedSeason = firstSeason
+                )
+            }.onSuccess {
+                _detailsState.value = it
+            }.onFailure { err ->
+                _detailsState.value = DetailsUiState(
+                    isLoading = false,
+                    error = err.localizedMessage ?: "Failed to load details"
+                )
+            }
+        }
+    }
+
+    fun selectSeason(tvId: Int, seasonNumber: Int) {
+        viewModelScope.launch {
+            _detailsState.value = _detailsState.value.copy(selectedSeason = seasonNumber)
+            runCatching { repo.getEpisodes(tvId, seasonNumber) }
+                .onSuccess { eps ->
+                    _detailsState.value = _detailsState.value.copy(episodes = eps)
+                }
+        }
+    }
+
+    fun isInWatchlist(mediaId: Int, mediaType: MediaType) =
+        db.watchlistDao().observeIsSaved("${mediaType.apiPath}_$mediaId")
+
+    fun toggleWatchlist(details: MediaDetails) {
+        viewModelScope.launch {
+            val key = "${details.mediaType.apiPath}_${details.id}"
+            val exists = watchlist.value.any { it.key == key }
+            if (exists) {
+                db.watchlistDao().deleteByKey(key)
+            } else {
+                db.watchlistDao().insert(
+                    WatchlistEntity(
+                        key = key,
+                        mediaId = details.id,
+                        mediaType = details.mediaType.apiPath,
+                        title = details.title,
+                        posterUrl = details.posterUrl,
+                        backdropUrl = details.backdropUrl,
+                        rating = details.rating,
+                        releaseYear = details.releaseYear
+                    )
+                )
+            }
+        }
+    }
+
+    fun playOnThisDevice(
+        mediaId: Int,
+        mediaType: MediaType,
+        title: String,
+        subtitle: String?,
+        posterUrl: String?,
+        backdropUrl: String?,
+        season: Int = 1,
+        episode: Int = 1,
+        totalEpisodesInSeason: Int = 1,
+        sourceOverride: SourceProvider? = null,
+        customUrlOverride: String? = null,
+        resumePositionMs: Long? = null,
+        preloadedStream: StreamResult? = null
+    ) {
+        extractJob?.cancel()
+        viewModelScope.launch {
+            val savedPos = resumePositionMs ?: run {
+                val history = db.watchHistoryDao().getByKey("${mediaType.apiPath}_$mediaId")
+                if (history != null && (mediaType == MediaType.MOVIE ||
+                        (history.seasonNumber == season && history.episodeNumber == episode))) {
+                    history.positionMs
+                } else 0L
+            }
+
+            val currentSettings = settings.value
+            val effectiveSource = sourceOverride ?: currentSettings.selectedSource
+            val effectiveCustom = if (customUrlOverride != null) {
+                com.pokerlanka.mixflix.core.model.CustomSiteConfig("override", "Custom", customUrlOverride)
+            } else currentSettings.activeCustomSite
+
+            val candidates = EmbedUrlBuilder.buildCandidateUrls(
+                mediaId = mediaId,
+                mediaType = mediaType,
+                season = season,
+                episode = episode,
+                source = effectiveSource,
+                customSite = effectiveCustom
+            )
+
+            _playerState.value = PlayerSessionState(
+                active = true,
+                mediaId = mediaId,
+                mediaType = mediaType,
+                title = title,
+                subtitle = subtitle,
+                posterUrl = posterUrl,
+                backdropUrl = backdropUrl,
+                season = season,
+                episode = episode,
+                totalEpisodesInSeason = totalEpisodesInSeason,
+                initialPositionMs = savedPos,
+                candidateServers = candidates,
+                selectedServerIndex = 0,
+                isLoadingStream = preloadedStream == null,
+                streamResult = preloadedStream
+            )
+
+            tvRemoteServer?.broadcastStatus(title, true)
+
+            // Fetch online Sinhala & English subtitles in parallel
+            viewModelScope.launch {
+                val imdbId = repo.getImdbId(mediaId, mediaType)
+                val subs = subtitleRepo.fetchSubtitles(imdbId, title, mediaType, season, episode)
+                if (_playerState.value.active && _playerState.value.mediaId == mediaId) {
+                    _playerState.value = _playerState.value.copy(onlineSubtitles = subs)
+                }
+            }
+        }
+    }
+
+    fun onStreamExtracted(result: StreamResult) {
+        _playerState.value = _playerState.value.copy(
+            isLoadingStream = false,
+            streamResult = result,
+            error = null
+        )
+    }
+
+    fun switchPlayerServer(index: Int) {
+        val p = _playerState.value
+        if (index !in p.candidateServers.indices) return
+        _playerState.value = p.copy(
+            selectedServerIndex = index,
+            streamResult = null,
+            isLoadingStream = true,
+            error = null
+        )
+    }
+
+    fun sendToPairedTv(
+        mediaId: Int,
+        mediaType: MediaType,
+        title: String,
+        season: Int = 1,
+        episode: Int = 1
+    ): Boolean {
+        val client = phoneRemoteClient ?: return false
+        val currentSettings = settings.value
+        return client.sendPlayToTv(
+            PlayOnTvRequest(
+                mediaId = mediaId,
+                mediaType = mediaType,
+                title = title,
+                season = season,
+                episode = episode,
+                source = currentSettings.selectedSource,
+                customUrl = currentSettings.activeCustomSite?.baseUrl
+            )
+        )
+    }
+
+    fun retryPlayer() {
+        val p = _playerState.value
+        playOnThisDevice(
+            mediaId = p.mediaId,
+            mediaType = p.mediaType,
+            title = p.title,
+            subtitle = p.subtitle,
+            posterUrl = p.posterUrl,
+            backdropUrl = p.backdropUrl,
+            season = p.season,
+            episode = p.episode,
+            totalEpisodesInSeason = p.totalEpisodesInSeason,
+            resumePositionMs = p.initialPositionMs
+        )
+    }
+
+    fun playNextEpisode() {
+        val p = _playerState.value
+        val nextEp = p.episode + 1
+        playOnThisDevice(
+            mediaId = p.mediaId,
+            mediaType = MediaType.TV,
+            title = p.title,
+            subtitle = "S${p.season} • E$nextEp",
+            posterUrl = p.posterUrl,
+            backdropUrl = p.backdropUrl,
+            season = p.season,
+            episode = nextEp,
+            totalEpisodesInSeason = p.totalEpisodesInSeason,
+            resumePositionMs = 0L
+        )
+    }
+
+    fun saveProgress(positionMs: Long, durationMs: Long) {
+        val p = _playerState.value
+        if (!p.active || durationMs <= 0L) return
+        viewModelScope.launch {
+            db.watchHistoryDao().upsert(
+                WatchHistoryEntity(
+                    key = "${p.mediaType.apiPath}_${p.mediaId}",
+                    mediaId = p.mediaId,
+                    mediaType = p.mediaType.apiPath,
+                    title = p.title,
+                    posterUrl = p.posterUrl,
+                    backdropUrl = p.backdropUrl,
+                    seasonNumber = p.season,
+                    episodeNumber = p.episode,
+                    episodeTitle = p.subtitle,
+                    positionMs = positionMs,
+                    durationMs = durationMs
+                )
+            )
+        }
+    }
+
+    fun closePlayer() {
+        extractJob?.cancel()
+        _playerState.value = PlayerSessionState(active = false)
+        tvRemoteServer?.broadcastStatus(null, false)
+    }
+
+    // Settings actions
+    fun setSource(provider: SourceProvider) = viewModelScope.launch { settingsRepo.setSource(provider) }
+    fun setDefaultQuality(height: Int) = viewModelScope.launch { settingsRepo.setDefaultQuality(height) }
+    fun setDefaultSubtitleLang(lang: String) = viewModelScope.launch { settingsRepo.setDefaultSubtitleLang(lang) }
+    fun castActivePlayerToTv(currentPositionMs: Long): Boolean {
+        val client = phoneRemoteClient ?: return false
+        val p = _playerState.value
+        val currentSettings = settings.value
+        return client.sendPlayToTv(
+            PlayOnTvRequest(
+                mediaId = p.mediaId,
+                mediaType = p.mediaType,
+                title = p.title,
+                season = p.season,
+                episode = p.episode,
+                source = currentSettings.selectedSource,
+                customUrl = currentSettings.activeCustomSite?.baseUrl,
+                positionMs = currentPositionMs,
+                streamUrl = p.streamResult?.streamUrl,
+                streamHeaders = p.streamResult?.headers ?: emptyMap()
+            )
+        )
+    }
+
+    fun setPipEnabled(enabled: Boolean) = viewModelScope.launch { settingsRepo.setPipEnabled(enabled) }
+    fun setStreamTimeoutSeconds(seconds: Int) = viewModelScope.launch { settingsRepo.setStreamTimeoutSeconds(seconds) }
+    fun disconnectTvClients() { tvRemoteServer?.disconnectAll() }
+    fun addCustomSite(name: String, url: String) = viewModelScope.launch { settingsRepo.addCustomSite(name, url) }
+    fun selectCustomSite(id: String) = viewModelScope.launch { settingsRepo.selectCustomSite(id) }
+    fun removeCustomSite(id: String) = viewModelScope.launch { settingsRepo.removeCustomSite(id) }
+    fun clearHistory() = viewModelScope.launch { db.watchHistoryDao().clearAll() }
+
+    fun getCacheSizeBytes(): Long {
+        fun dirSize(dir: java.io.File?): Long {
+            if (dir == null || !dir.exists()) return 0L
+            return dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        }
+        val app = getApplication<Application>()
+        return dirSize(app.cacheDir) + dirSize(app.codeCacheDir)
+    }
+
+    fun clearAppCache() {
+        val app = getApplication<Application>()
+        runCatching { app.cacheDir.deleteRecursively(); app.cacheDir.mkdirs() }
+    }
+
+    fun checkForUpdates() {
+        viewModelScope.launch {
+            _updateState.value = UpdateCheckState.Checking
+            _updateState.value = MixFlixUpdater.checkForUpdates()
+        }
+    }
+
+    override fun onCleared() {
+        super.onCleared()
+        tvRemoteServer?.stop()
+        phoneRemoteClient?.stopDiscovery()
+        phoneRemoteClient?.disconnect()
+    }
+}
