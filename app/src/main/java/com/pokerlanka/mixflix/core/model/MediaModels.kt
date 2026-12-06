@@ -16,7 +16,8 @@ data class MediaItem(
     val mediaType: MediaType,
     val genreIds: List<Int> = emptyList(),
     /** First release (movie) or first air date (series), "yyyy-MM-dd"; empty if unknown. */
-    val releaseDate: String = ""
+    val releaseDate: String = "",
+    val voteCount: Int = 0
 )
 
 data class SeasonSummary(

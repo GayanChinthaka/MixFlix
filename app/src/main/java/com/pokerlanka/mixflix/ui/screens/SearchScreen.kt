@@ -43,7 +43,9 @@ import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.text.input.ImeAction
 import com.pokerlanka.mixflix.core.model.MediaItem
 import com.pokerlanka.mixflix.core.model.MediaType
+import com.pokerlanka.mixflix.core.model.SearchFilters
 import com.pokerlanka.mixflix.ui.components.MediaPosterCard
+import com.pokerlanka.mixflix.ui.components.SearchFilterBar
 import com.pokerlanka.mixflix.ui.theme.DarkBackground
 import com.pokerlanka.mixflix.ui.theme.DarkSurface
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
@@ -55,6 +57,8 @@ fun SearchScreen(
     isSearching: Boolean,
     isTv: Boolean,
     @StringRes errorRes: Int? = null,
+    filters: SearchFilters = SearchFilters(),
+    onFiltersChange: (SearchFilters) -> Unit = {},
     onQueryChange: (String) -> Unit,
     onRetry: () -> Unit = {},
     onMediaClick: (Int, MediaType) -> Unit
@@ -99,7 +103,17 @@ fun SearchScreen(
             modifier = Modifier.fillMaxWidth()
         )
 
-        Spacer(Modifier.height(16.dp))
+        Spacer(Modifier.height(8.dp))
+        SearchFilterBar(filters = filters, onChange = onFiltersChange, modifier = Modifier.fillMaxWidth())
+        if (query.isNotBlank() && filters.hasBrowseOnlyFilters) {
+            Text(
+                stringResource(R.string.search_browse_only_note),
+                color = Color(0xFFFFD54F),
+                fontSize = 12.sp,
+                modifier = Modifier.padding(top = 4.dp)
+            )
+        }
+        Spacer(Modifier.height(8.dp))
 
         when {
             isSearching -> {
@@ -107,7 +121,7 @@ fun SearchScreen(
                     CircularProgressIndicator(color = MoviepireRed)
                 }
             }
-            query.isBlank() -> {
+            query.isBlank() && !filters.isActive -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.search_hint), color = Color.Gray, fontSize = 15.sp)
                 }
@@ -128,7 +142,13 @@ fun SearchScreen(
             }
             results.isEmpty() -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text(stringResource(R.string.search_no_results, query), color = Color.Gray, fontSize = 15.sp)
+                    Text(
+                        if (query.isBlank()) stringResource(R.string.search_no_filter_results)
+                        else stringResource(R.string.search_no_results, query),
+                        color = Color.Gray,
+                        fontSize = 15.sp,
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
             else -> {

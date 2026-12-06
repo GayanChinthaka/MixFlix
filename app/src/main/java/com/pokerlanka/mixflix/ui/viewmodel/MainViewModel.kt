@@ -12,6 +12,7 @@ import com.pokerlanka.mixflix.core.model.Episode
 import com.pokerlanka.mixflix.core.model.MediaDetails
 import com.pokerlanka.mixflix.core.model.MediaItem
 import com.pokerlanka.mixflix.core.model.MediaType
+import com.pokerlanka.mixflix.core.model.SearchFilters
 import com.pokerlanka.mixflix.core.model.SourceProvider
 import com.pokerlanka.mixflix.core.model.StreamResult
 import com.pokerlanka.mixflix.core.model.SubtitleTrack
@@ -127,6 +128,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
+
+    private val _searchFilters = MutableStateFlow(SearchFilters())
+    val searchFilters: StateFlow<SearchFilters> = _searchFilters.asStateFlow()
 
     private val _searchResults = MutableStateFlow<List<MediaItem>>(emptyList())
     val searchResults: StateFlow<List<MediaItem>> = _searchResults.asStateFlow()
@@ -268,23 +272,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onSearchQueryChanged(query: String) {
         _searchQuery.value = query
+        runSearch(debounce = true)
+    }
+
+    fun onSearchFiltersChanged(filters: SearchFilters) {
+        _searchFilters.value = filters
+        runSearch(debounce = false)
+    }
+
+    /** Text search narrowed by the filters; with no text, browses by the filters alone. */
+    private fun runSearch(debounce: Boolean) {
+        val query = _searchQuery.value
+        val filters = _searchFilters.value
         _searchErrorRes.value = null
         searchJob?.cancel()
-        if (query.isBlank()) {
+        if (query.isBlank() && !filters.isActive) {
             _searchResults.value = emptyList()
             _isSearching.value = false
             return
         }
         searchJob = viewModelScope.launch {
-            kotlinx.coroutines.delay(350)
+            if (debounce) kotlinx.coroutines.delay(350)
             _isSearching.value = true
-            suspendRunCatching { repo.search(query) }
+            suspendRunCatching {
+                if (query.isBlank()) repo.discover(filters) else repo.search(query, filters)
+            }
                 .onSuccess {
                     _searchResults.value = it
                     _searchErrorRes.value = null
                 }
                 .onFailure { err ->
-                    AppLog.w("Search failed for \"$query\"", err)
+                    AppLog.w("Search failed for \"$query\" with $filters", err)
                     _searchResults.value = emptyList()
                     _searchErrorRes.value = ErrorMessages.from(err)
                 }
@@ -292,9 +310,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun retrySearch() {
-        onSearchQueryChanged(_searchQuery.value)
-    }
+    fun retrySearch() = runSearch(debounce = false)
 
     fun loadDetails(mediaId: Int, mediaType: MediaType) {
         // Opening another title cancels the previous load, so its late answer can't replace this one.

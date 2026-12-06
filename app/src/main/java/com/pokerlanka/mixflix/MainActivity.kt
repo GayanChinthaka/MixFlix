@@ -206,6 +206,7 @@ private fun MoviepireRoot(
     val searchResults by viewModel.searchResults.collectAsState()
     val isSearching by viewModel.isSearching.collectAsState()
     val searchErrorRes by viewModel.searchErrorRes.collectAsState()
+    val searchFilters by viewModel.searchFilters.collectAsState()
     val detailsState by viewModel.detailsState.collectAsState()
     val playerState by viewModel.playerState.collectAsState()
     val settings by viewModel.settings.collectAsState()
@@ -376,6 +377,8 @@ private fun MoviepireRoot(
                     isSearching = isSearching,
                     isTv = isTv,
                     errorRes = searchErrorRes,
+                    filters = searchFilters,
+                    onFiltersChange = { viewModel.onSearchFiltersChanged(it) },
                     onQueryChange = { viewModel.onSearchQueryChanged(it) },
                     onRetry = { viewModel.retrySearch() },
                     onMediaClick = openDetails

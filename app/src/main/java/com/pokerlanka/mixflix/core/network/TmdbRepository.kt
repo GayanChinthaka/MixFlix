@@ -13,6 +13,11 @@ import android.content.Context
 import okhttp3.Cache
 import okhttp3.OkHttpClient
 import okhttp3.Response
+import com.pokerlanka.mixflix.core.model.SearchFilters
+import com.pokerlanka.mixflix.core.model.SearchSort
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import retrofit2.Retrofit
 import retrofit2.converter.gson.GsonConverterFactory
 import retrofit2.http.GET
@@ -47,6 +52,29 @@ interface TmdbApi {
     @GET("search/multi")
     suspend fun searchMulti(
         @Query("query") query: String,
+        @Query("api_key") key: String = TMDB_API_KEY,
+        @Query("page") page: Int = 1
+    ): TmdbListResponse
+
+    /** Browse by category, year and rating. [type] is "movie" or "tv". */
+    @GET("discover/{type}")
+    suspend fun discover(
+        @Path("type") type: String,
+        @Query("with_genres") genreId: Int? = null,
+        @Query("with_keywords") keywordId: Int? = null,
+        @Query("certification_country") certificationCountry: String? = null,
+        @Query("certification") certification: String? = null,
+        @Query("primary_release_date.gte") movieFrom: String? = null,
+        @Query("primary_release_date.lte") movieTo: String? = null,
+        @Query("first_air_date.gte") tvFrom: String? = null,
+        @Query("first_air_date.lte") tvTo: String? = null,
+        @Query("with_origin_country") originCountry: String? = null,
+        @Query("with_networks") networkId: Int? = null,
+        @Query("vote_average.gte") minRating: Int? = null,
+        // Without a minimum, titles with two votes of 10 fill the top of rating filters.
+        @Query("vote_count.gte") minVotes: Int? = null,
+        @Query("sort_by") sortBy: String = "popularity.desc",
+        @Query("include_adult") includeAdult: Boolean = false,
         @Query("api_key") key: String = TMDB_API_KEY,
         @Query("page") page: Int = 1
     ): TmdbListResponse
@@ -90,6 +118,7 @@ data class TmdbMediaDto(
     @SerializedName("release_date") val releaseDate: String? = null,
     @SerializedName("first_air_date") val firstAirDate: String? = null,
     @SerializedName("vote_average") val voteAverage: Double = 0.0,
+    @SerializedName("vote_count") val voteCount: Int = 0,
     @SerializedName("media_type") val mediaType: String? = null,
     @SerializedName("genre_ids") val genreIds: List<Int> = emptyList()
 )
@@ -206,6 +235,9 @@ object NetworkModule {
 /**
  * @param isTv picks image sizes: TV screens get larger posters and backdrops than phones.
  */
+private const val SEARCH_PAGES_WITH_FILTERS = 3
+private const val DISCOVER_MIN_VOTES = 100
+
 class TmdbRepository(
     isTv: Boolean,
     private val api: TmdbApi = NetworkModule.tmdbApi
@@ -229,15 +261,67 @@ class TmdbRepository(
     suspend fun getTopRatedMovies(): List<MediaItem> =
         api.topRatedMovies().results.mapNotNull { it.toMediaItem(MediaType.MOVIE) }
 
-    suspend fun search(query: String): List<MediaItem> {
+    /**
+     * Text search narrowed by [filters]. TMDB cannot filter a text search, so with filters
+     * on, more pages are read and filtered here, so enough results are left.
+     */
+    suspend fun search(query: String, filters: SearchFilters = SearchFilters()): List<MediaItem> {
         if (query.isBlank()) return emptyList()
-        return api.searchMulti(query.trim()).results.mapNotNull { dto ->
+        val pages = if (filters.isActive) SEARCH_PAGES_WITH_FILTERS else 1
+        val results = coroutineScope {
+            (1..pages).map { page ->
+                async {
+                    // Page 1 failing is a real error; later pages are extra and may be missing.
+                    if (page == 1) api.searchMulti(query.trim(), page = page).results
+                    else suspendRunCatching { api.searchMulti(query.trim(), page = page).results }.getOrDefault(emptyList())
+                }
+            }.awaitAll().flatten()
+        }
+        return results.mapNotNull { dto ->
             when (dto.mediaType) {
                 "movie" -> dto.toMediaItem(MediaType.MOVIE)
                 "tv" -> dto.toMediaItem(MediaType.TV)
                 else -> null
             }
-        }
+        }.distinctBy { "${it.mediaType}_${it.id}" }
+            .filter { filters.matches(it) }
+            .let { filters.sorted(it) }
+    }
+
+    /** Browse without search text. With both types allowed, movies and series are interleaved. */
+    suspend fun discover(filters: SearchFilters): List<MediaItem> = coroutineScope {
+        val (fromYear, toYear) = filters.year?.bounds() ?: (null to null)
+        // "Latest" would otherwise open with films that are not out yet.
+        val latestCap = if (filters.sort == SearchSort.LATEST && toYear == null) java.time.LocalDate.now().toString() else null
+        val from = fromYear?.let { "$it-01-01" }
+        val to = toYear?.let { "$it-12-31" } ?: latestCap
+        val needsVotes = filters.minRating > 0 || filters.sort == SearchSort.RATING
+        val lists = filters.mediaTypes.map { type ->
+            async {
+                val cat = filters.category?.queryFor(type)
+                val isMovie = type == MediaType.MOVIE
+                api.discover(
+                    type = type.apiPath,
+                    genreId = cat?.genreId,
+                    keywordId = cat?.keywordId,
+                    certificationCountry = "US".takeIf { cat?.adultRated == true },
+                    certification = "R|NC-17".takeIf { cat?.adultRated == true },
+                    movieFrom = from.takeIf { isMovie },
+                    movieTo = to.takeIf { isMovie },
+                    tvFrom = from.takeIf { !isMovie },
+                    tvTo = to.takeIf { !isMovie },
+                    originCountry = filters.country,
+                    networkId = filters.network?.tmdbId.takeIf { !isMovie },
+                    minRating = filters.minRating.takeIf { it > 0 },
+                    minVotes = DISCOVER_MIN_VOTES.takeIf { needsVotes },
+                    sortBy = if (isMovie) filters.sort.movieKey else filters.sort.tvKey
+                ).results.mapNotNull { it.toMediaItem(type) }
+            }
+        }.awaitAll()
+        val longest = lists.maxOfOrNull { it.size } ?: 0
+        val merged = (0 until longest).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } }
+        // Each list is already in order; merging two needs one more pass.
+        if (lists.size > 1 && filters.sort != SearchSort.POPULAR) filters.sorted(merged) else merged
     }
 
     suspend fun getDetails(id: Int, type: MediaType): MediaDetails {
@@ -293,7 +377,8 @@ class TmdbRepository(
             rating = voteAverage,
             mediaType = defaultType,
             genreIds = genreIds,
-            releaseDate = (releaseDate ?: firstAirDate).orEmpty()
+            releaseDate = (releaseDate ?: firstAirDate).orEmpty(),
+            voteCount = voteCount
         )
     }
 }
