@@ -113,6 +113,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
 import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
@@ -176,7 +177,11 @@ fun VideoPlayerScreen(
     var isPlaying by remember { mutableStateOf(true) }
     var currentPos by remember { mutableLongStateOf(initialPositionMs) }
     var duration by remember { mutableLongStateOf(0L) }
-    var isBuffering by remember(streamResult) { mutableStateOf(true) }
+    // These states are written by the player listener, which is created once. They must keep
+    // the same state object for the whole screen, so they are reset in prepareStream() for a
+    // new stream instead of being keyed on streamResult (a keyed remember gives the listener
+    // a stale copy).
+    var isBuffering by remember { mutableStateOf(true) }
     var playbackSpeed by remember { mutableFloatStateOf(1f) }
     var retryNonce by remember { mutableIntStateOf(0) }
     // Error messages are string resources; the technical reason goes to the log.
@@ -184,14 +189,15 @@ fun VideoPlayerScreen(
     var playerError by remember(streamResult, selectedServerIndex, retryNonce) { mutableStateOf<Int?>(null) }
     var playerErrorCode by remember(streamResult, selectedServerIndex, retryNonce) { mutableStateOf<String?>(null) }
 
-    var qualityOptions by remember(streamResult) { mutableStateOf<List<VideoQualityOption>>(emptyList()) }
-    var selectedQualityHeight by remember(streamResult) { mutableIntStateOf(defaultQualityHeight) }
-    var subtitleOptions by remember(streamResult) { mutableStateOf<List<SubtitleTrackOption>>(emptyList()) }
-    var selectedSubtitleIdx by remember(streamResult) { mutableIntStateOf(-1) }
-    var appliedDefaultTracks by remember(streamResult) { mutableStateOf(false) }
+    var qualityOptions by remember { mutableStateOf<List<VideoQualityOption>>(emptyList()) }
+    var selectedQualityHeight by remember { mutableIntStateOf(defaultQualityHeight) }
+    var subtitleOptions by remember { mutableStateOf<List<SubtitleTrackOption>>(emptyList()) }
+    var selectedSubtitleIdx by remember { mutableIntStateOf(-1) }
+    var appliedDefaultTracks by remember { mutableStateOf(false) }
     var localSubtitles by remember { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
 
     var seekDragFraction by remember { mutableStateOf<Float?>(null) }
+    var playWhenReady by remember { mutableStateOf(true) }
 
     var showQualityMenu by remember { mutableStateOf(false) }
     var showSubtitleMenu by remember { mutableStateOf(false) }
@@ -306,12 +312,28 @@ fun VideoPlayerScreen(
     // Label of a just-attached subtitle, selected once the player reports its tracks.
     var pendingSubtitleLabel by remember { mutableStateOf<String?>(null) }
 
+    // True once the prepared video has actually played. Until then, re-preparing to add
+    // subtitles costs nothing the viewer can see.
+    var hasStartedPlaying by remember { mutableStateOf(false) }
+
     fun prepareStream(stream: StreamResult, subtitles: List<SubtitleTrack>, startAtMs: Long, play: Boolean) {
         AppLog.i("Preparing video with ${subtitles.size} subtitles at ${startAtMs / 1000}s")
+        if (stream != preparedStream) {
+            hasStartedPlaying = false
+            isBuffering = true
+            qualityOptions = emptyList()
+            selectedQualityHeight = defaultQualityHeight
+            subtitleOptions = emptyList()
+            selectedSubtitleIdx = -1
+            appliedDefaultTracks = false
+        }
         preparedStream = stream
         attachedSubtitles = subtitles
         val okHttpFactory = OkHttpDataSource.Factory(NetworkModule.okHttpClient)
             .setDefaultRequestProperties(stream.headers)
+        // OkHttp only reads http(s). Downloaded Sinhala subtitles are file:// and subtitles
+        // picked from the phone are content://, so let DefaultDataSource route by scheme.
+        val dataSourceFactory = DefaultDataSource.Factory(context, okHttpFactory)
 
         val subtitleConfigs = subtitles.map { sub ->
             val mime = when {
@@ -331,7 +353,7 @@ fun VideoPlayerScreen(
             .build()
 
         exoPlayer.setMediaSource(
-            DefaultMediaSourceFactory(okHttpFactory).createMediaSource(mediaItem)
+            DefaultMediaSourceFactory(dataSourceFactory).createMediaSource(mediaItem)
         )
         exoPlayer.prepare()
         if (startAtMs > 0L) {
@@ -353,6 +375,16 @@ fun VideoPlayerScreen(
         } else {
             val subtitles = (localSubtitles + onlineSubtitles + streamResult.subtitles).distinctBy { it.url }
             prepareStream(streamResult, subtitles, initialPositionMs, play = true)
+        }
+    }
+
+    // Subtitles that arrive while the video is still loading are added straight away.
+    LaunchedEffect(onlineSubtitles) {
+        val stream = preparedStream ?: return@LaunchedEffect
+        if (hasStartedPlaying) return@LaunchedEffect
+        val missing = onlineSubtitles.filter { sub -> attachedSubtitles.none { it.url == sub.url } }
+        if (missing.isNotEmpty()) {
+            prepareStream(stream, (attachedSubtitles + missing).distinctBy { it.url }, initialPositionMs, play = true)
         }
     }
 
@@ -472,10 +504,16 @@ fun VideoPlayerScreen(
 
     DisposableEffect(exoPlayer) {
         val listener = object : Player.Listener {
+            override fun onPlayWhenReadyChanged(play: Boolean, reason: Int) {
+                // Kept as state so the "Buffering" overlay hides as soon as the viewer pauses.
+                playWhenReady = play
+            }
+
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
                 if (playing) {
                     isBuffering = false
+                    hasStartedPlaying = true
                 } else if (!exoPlayer.playWhenReady) {
                     // User paused: save where they stopped.
                     saveProgressNow()
@@ -691,7 +729,7 @@ fun VideoPlayerScreen(
             )
         }
 
-        if (activeError == null && (streamResult == null || (isBuffering && exoPlayer.playWhenReady && !isPlaying))) {
+        if (activeError == null && (streamResult == null || (isBuffering && playWhenReady && !isPlaying))) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -711,15 +749,16 @@ fun VideoPlayerScreen(
                         Spacer(modifier = Modifier.height(16.dp))
                         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (selectedServerIndex + 1 < candidateServers.size) {
-                                FocusablePlayerPill(onClick = {
-                                    latestOnSwitchServer(selectedServerIndex + 1, resumePositionForSwitch())
-                                }) {
+                                FocusablePlayerPill(
+                                    onClick = { latestOnSwitchServer(selectedServerIndex + 1, resumePositionForSwitch()) },
+                                    containerColor = Color.White.copy(alpha = 0.12f)
+                                ) {
                                     Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text("Try next server", color = Color.White, fontSize = 13.sp)
                                 }
                             }
-                            FocusablePlayerPill(onClick = onBack) {
+                            FocusablePlayerPill(onClick = onBack, containerColor = Color.White.copy(alpha = 0.12f)) {
                                 Text("Cancel", color = Color.White, fontSize = 13.sp)
                             }
                         }
@@ -913,7 +952,7 @@ fun VideoPlayerScreen(
                                         },
                                     contentAlignment = Alignment.CenterStart
                                 ) {
-                                    val thumbSize = 12.dp
+                                    val thumbSize = if (seekDragFraction != null) 18.dp else 12.dp
                                     val trackWidth = maxWidth - thumbSize
                                     Box(
                                         modifier = Modifier
@@ -1053,7 +1092,7 @@ fun VideoPlayerScreen(
             TrackPickerOverlay(
                 title = "Playback Speed",
                 items = speeds.map { "${it}x" },
-                selectedIndex = speeds.indexOf(playbackSpeed).coerceAtLeast(2),
+                selectedIndex = speeds.indexOf(playbackSpeed).takeIf { it >= 0 } ?: speeds.indexOf(1.0f),
                 onSelect = { idx ->
                     playbackSpeed = speeds[idx]
                     exoPlayer.setPlaybackSpeed(playbackSpeed)
@@ -1203,11 +1242,12 @@ private fun FocusablePlayerIcon(
 private fun FocusablePlayerPill(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
+    containerColor: Color = Color.Transparent,
     content: @Composable () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
     Surface(
-        color = if (isFocused) Color.White.copy(alpha = 0.22f) else Color.Transparent,
+        color = if (isFocused) Color.White.copy(alpha = 0.22f) else containerColor,
         shape = RoundedCornerShape(8.dp),
         border = if (isFocused) BorderStroke(1.5.dp, Color.White) else null,
         modifier = modifier

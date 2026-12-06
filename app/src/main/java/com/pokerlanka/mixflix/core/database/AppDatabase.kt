@@ -76,6 +76,9 @@ interface WatchHistoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: WatchHistoryEntity)
 
+    @Query("DELETE FROM watch_history WHERE `key` = :key")
+    suspend fun deleteByKey(key: String)
+
     @Query("DELETE FROM watch_history")
     suspend fun clearAll()
 }

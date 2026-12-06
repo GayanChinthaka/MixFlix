@@ -42,6 +42,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -145,8 +146,9 @@ private fun MoviepireRoot(
     onDeepLinkHandled: () -> Unit
 ) {
     val isTv = viewModel.isTvDevice
-    var currentTab by remember { mutableStateOf(AppTab.HOME) }
-    var selectedDetail by remember { mutableStateOf<Pair<Int, MediaType>?>(null) }
+    // Saved across process death, so the app reopens where the viewer left it.
+    var currentTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
+    var selectedDetail by rememberSaveable { mutableStateOf<Pair<Int, MediaType>?>(null) }
     androidx.compose.runtime.LaunchedEffect(deepLink) {
         val link = deepLink ?: return@LaunchedEffect
         if (viewModel.playerState.value.active) viewModel.closePlayer()
@@ -222,6 +224,13 @@ private fun MoviepireRoot(
 
     if (selectedDetail != null) {
         val (detailId, detailType) = selectedDetail!!
+        // After the app is restored, the screen comes back before its data: load it again.
+        androidx.compose.runtime.LaunchedEffect(detailId, detailType) {
+            val loaded = detailsState.details
+            if (!detailsState.isLoading && (loaded == null || loaded.id != detailId)) {
+                viewModel.loadDetails(detailId, detailType)
+            }
+        }
         val isSavedFlow = remember(detailId, detailType) { viewModel.isInWatchlist(detailId, detailType) }
         val isSaved by isSavedFlow.collectAsState(initial = false)
         val savedHistory = remember(history, detailId, detailType) {
@@ -283,6 +292,17 @@ private fun MoviepireRoot(
                     history = history,
                     isTv = isTv,
                     onMediaClick = openDetails,
+                    onPlayMovie = { item ->
+                        viewModel.playOnThisDevice(
+                            mediaId = item.id,
+                            mediaType = MediaType.MOVIE,
+                            title = item.title,
+                            subtitle = null,
+                            posterUrl = item.posterUrl,
+                            backdropUrl = item.backdropUrl
+                        )
+                    },
+                    onRemoveFromHistory = { viewModel.removeFromHistory(it) },
                     onRetry = { viewModel.loadHome() }
                 )
                 AppTab.SEARCH -> SearchScreen(

@@ -50,7 +50,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.foundation.layout.statusBarsPadding
 import coil.compose.AsyncImage
+import com.pokerlanka.mixflix.core.model.ReleaseDates
 import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.database.WatchHistoryEntity
 import com.pokerlanka.mixflix.core.model.Episode
@@ -133,6 +135,7 @@ fun DetailsScreen(
                         IconButton(
                             onClick = onBack,
                             modifier = Modifier
+                                .statusBarsPadding()
                                 .padding(12.dp)
                                 .align(Alignment.TopStart)
                         ) {
@@ -150,8 +153,10 @@ fun DetailsScreen(
                             fontWeight = FontWeight.ExtraBold
                         )
                         Spacer(Modifier.height(6.dp))
+                        val isUpcoming = ReleaseDates.isUpcoming(details.releaseDate)
                         val metaParts = buildList {
-                            if (details.releaseYear.isNotBlank()) add(details.releaseYear)
+                            if (isUpcoming) add("Coming ${ReleaseDates.display(details.releaseDate)}")
+                            else if (details.releaseYear.isNotBlank()) add(details.releaseYear)
                             if (details.rating > 0) add("★ ${String.format("%.1f", details.rating)}")
                             details.runtimeMinutes?.let { add("${it}m") }
                             if (details.genres.isNotEmpty()) add(details.genres.take(3).joinToString(" • "))
@@ -188,6 +193,7 @@ fun DetailsScreen(
                                             if (canResume) savedHistory!!.positionMs else 0L
                                         )
                                     },
+                                    enabled = !isUpcoming,
                                     colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.weight(1f).height(46.dp)
@@ -195,7 +201,12 @@ fun DetailsScreen(
                                     Icon(Icons.Default.PlayArrow, contentDescription = null)
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = if (canResume) "Continue Watching" else if (details.mediaType == MediaType.TV) "Play S${state.selectedSeason} E1" else "Play Now",
+                                        text = when {
+                                            isUpcoming -> "Not released yet"
+                                            canResume -> "Continue Watching"
+                                            details.mediaType == MediaType.TV -> "Play S${state.selectedSeason} E1"
+                                            else -> "Play Now"
+                                        },
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis

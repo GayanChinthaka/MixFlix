@@ -3,7 +3,8 @@ package com.pokerlanka.mixflix.ui.components
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,6 +26,9 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material3.Card
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -43,24 +47,39 @@ import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import com.pokerlanka.mixflix.core.model.MediaItem
+import com.pokerlanka.mixflix.core.model.ReleaseDates
 import com.pokerlanka.mixflix.ui.theme.DarkSurface
 import com.pokerlanka.mixflix.ui.theme.DarkSurfaceVariant
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
 
+/**
+ * Poster card used in rows and grids.
+ *
+ * @param progress watched fraction (0..1) for Continue Watching, or null for no bar.
+ * @param secondaryText line under the title; defaults to the release year.
+ * @param onRemove when set, a long press offers to remove the card (Continue Watching).
+ */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MediaPosterCard(
     item: MediaItem,
     cardWidth: Dp = 130.dp,
+    progress: Float? = null,
+    secondaryText: String? = null,
+    onRemove: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
+    var showMenu by remember { mutableStateOf(false) }
     val scale by animateFloatAsState(if (isFocused) 1.07f else 1f, label = "cardScale")
+    val isUpcoming = remember(item.releaseDate) { ReleaseDates.isUpcoming(item.releaseDate) }
 
     Column(
         modifier = Modifier
@@ -68,7 +87,10 @@ fun MediaPosterCard(
             .scale(scale)
             .onFocusChanged { isFocused = it.isFocused }
             .focusable()
-            .clickable { onClick() }
+            .combinedClickable(
+                onClick = onClick,
+                onLongClick = onRemove?.let { { showMenu = true } }
+            )
     ) {
         Card(
             shape = RoundedCornerShape(10.dp),
@@ -79,13 +101,43 @@ fun MediaPosterCard(
                 .aspectRatio(2f / 3f)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                AsyncImage(
-                    model = item.posterUrl,
-                    contentDescription = item.title,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
-                )
-                if (item.rating > 0) {
+                if (item.posterUrl.isNullOrBlank()) {
+                    // No poster on TMDB: show the title instead of an empty grey box.
+                    Text(
+                        text = item.title,
+                        color = Color(0xFFB3B3C0),
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .padding(10.dp)
+                    )
+                } else {
+                    AsyncImage(
+                        model = item.posterUrl,
+                        contentDescription = item.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                if (isUpcoming) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .padding(6.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(MoviepireRed)
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "Coming soon",
+                            color = Color.White,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else if (item.rating > 0) {
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
@@ -102,6 +154,28 @@ fun MediaPosterCard(
                         )
                     }
                 }
+                if (progress != null) {
+                    LinearProgressIndicator(
+                        progress = { progress.coerceIn(0f, 1f) },
+                        color = MoviepireRed,
+                        trackColor = Color.Black.copy(alpha = 0.6f),
+                        modifier = Modifier
+                            .align(Alignment.BottomCenter)
+                            .fillMaxWidth()
+                            .height(4.dp)
+                    )
+                }
+                if (onRemove != null) {
+                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
+                        DropdownMenuItem(
+                            text = { Text("Remove from Continue Watching") },
+                            onClick = {
+                                showMenu = false
+                                onRemove()
+                            }
+                        )
+                    }
+                }
             }
         }
         Spacer(modifier = Modifier.height(6.dp))
@@ -113,11 +187,14 @@ fun MediaPosterCard(
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )
-        if (item.releaseYear.isNotBlank()) {
+        val secondLine = secondaryText ?: item.releaseYear
+        if (secondLine.isNotBlank()) {
             Text(
-                text = item.releaseYear,
+                text = secondLine,
                 color = Color.Gray,
-                fontSize = 11.sp
+                fontSize = 11.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -174,16 +251,16 @@ fun RemoteMiniBar(
                 }
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { onControl("SEEK_BACKWARD") }, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = { onControl("SEEK_BACKWARD") }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Replay10, contentDescription = "Rewind", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
-                IconButton(onClick = { onControl("TOGGLE_PLAY") }, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = { onControl("TOGGLE_PLAY") }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Pause, contentDescription = "Play/Pause", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
-                IconButton(onClick = { onControl("SEEK_FORWARD") }, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = { onControl("SEEK_FORWARD") }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Forward10, contentDescription = "Forward", tint = Color.White, modifier = Modifier.size(20.dp))
                 }
-                IconButton(onClick = { onControl("STOP") }, modifier = Modifier.size(34.dp)) {
+                IconButton(onClick = { onControl("STOP") }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Stop, contentDescription = "Stop", tint = MoviepireRed, modifier = Modifier.size(20.dp))
                 }
             }

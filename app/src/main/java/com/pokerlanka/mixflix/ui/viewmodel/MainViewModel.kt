@@ -584,6 +584,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun selectCustomSite(id: String) = viewModelScope.launch { settingsRepo.selectCustomSite(id) }
     fun removeCustomSite(id: String) = viewModelScope.launch { settingsRepo.removeCustomSite(id) }
     fun clearHistory() = viewModelScope.launch { db.watchHistoryDao().clearAll() }
+    fun removeFromHistory(key: String) = viewModelScope.launch { db.watchHistoryDao().deleteByKey(key) }
 
     /** Recalculates [cacheSizeBytes] off the main thread. */
     fun refreshCacheSize() {

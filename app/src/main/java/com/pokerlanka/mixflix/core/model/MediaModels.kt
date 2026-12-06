@@ -14,7 +14,9 @@ data class MediaItem(
     val releaseYear: String,
     val rating: Double,
     val mediaType: MediaType,
-    val genreIds: List<Int> = emptyList()
+    val genreIds: List<Int> = emptyList(),
+    /** First release (movie) or first air date (series), "yyyy-MM-dd"; empty if unknown. */
+    val releaseDate: String = ""
 )
 
 data class SeasonSummary(
@@ -44,7 +46,8 @@ data class MediaDetails(
     val runtimeMinutes: Int?,
     val genres: List<String>,
     val mediaType: MediaType,
-    val seasons: List<SeasonSummary> = emptyList()
+    val seasons: List<SeasonSummary> = emptyList(),
+    val releaseDate: String = ""
 )
 
 enum class SourceProvider(val displayName: String, val baseUrl: String) {

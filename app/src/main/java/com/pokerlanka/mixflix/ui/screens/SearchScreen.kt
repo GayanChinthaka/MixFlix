@@ -35,6 +35,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.text.input.ImeAction
 import com.pokerlanka.mixflix.core.model.MediaItem
 import com.pokerlanka.mixflix.core.model.MediaType
 import com.pokerlanka.mixflix.ui.components.MediaPosterCard
@@ -53,6 +59,13 @@ fun SearchScreen(
     onRetry: () -> Unit = {},
     onMediaClick: (Int, MediaType) -> Unit
 ) {
+    val keyboard = LocalSoftwareKeyboardController.current
+    val gridState = rememberLazyGridState()
+    // Scrolling the results means the viewer is done typing.
+    LaunchedEffect(gridState.isScrollInProgress) {
+        if (gridState.isScrollInProgress) keyboard?.hide()
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -72,6 +85,8 @@ fun SearchScreen(
                 }
             },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
             shape = RoundedCornerShape(12.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = MoviepireRed,
@@ -118,6 +133,7 @@ fun SearchScreen(
             }
             else -> {
                 LazyVerticalGrid(
+                    state = gridState,
                     columns = GridCells.Adaptive(minSize = if (isTv) 150.dp else 115.dp),
                     contentPadding = PaddingValues(bottom = 24.dp),
                     horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -127,7 +143,10 @@ fun SearchScreen(
                         MediaPosterCard(
                             item = item,
                             cardWidth = if (isTv) 150.dp else 120.dp,
-                            onClick = { onMediaClick(item.id, item.mediaType) }
+                            onClick = {
+                                keyboard?.hide()
+                                onMediaClick(item.id, item.mediaType)
+                            }
                         )
                     }
                 }

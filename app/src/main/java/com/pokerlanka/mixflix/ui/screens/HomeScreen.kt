@@ -25,6 +25,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.ui.draw.clip
+import com.pokerlanka.mixflix.core.model.ReleaseDates
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -52,6 +55,8 @@ fun HomeScreen(
     history: List<WatchHistoryEntity>,
     isTv: Boolean,
     onMediaClick: (Int, MediaType) -> Unit,
+    onPlayMovie: (MediaItem) -> Unit = {},
+    onRemoveFromHistory: (String) -> Unit = {},
     onRetry: () -> Unit
 ) {
     when {
@@ -87,6 +92,11 @@ fun HomeScreen(
                         HeroBanner(
                             item = hero,
                             isTv = isTv,
+                            onWatchNow = {
+                                // A movie can start straight away; a series needs an episode picked first.
+                                if (hero.mediaType == MediaType.MOVIE) onPlayMovie(hero)
+                                else onMediaClick(hero.id, hero.mediaType)
+                            },
                             onOpenDetails = { onMediaClick(hero.id, hero.mediaType) }
                         )
                     }
@@ -94,22 +104,11 @@ fun HomeScreen(
 
                 if (history.isNotEmpty()) {
                     item {
-                        MediaCarousel(
-                            title = "Continue Watching",
-                            items = history.map {
-                                MediaItem(
-                                    id = it.mediaId,
-                                    title = it.title,
-                                    overview = "",
-                                    posterUrl = it.posterUrl,
-                                    backdropUrl = it.backdropUrl,
-                                    releaseYear = it.episodeTitle.orEmpty(),
-                                    rating = 0.0,
-                                    mediaType = if (it.mediaType == "tv") MediaType.TV else MediaType.MOVIE
-                                )
-                            },
+                        ContinueWatchingRow(
+                            history = history,
                             cardWidth = cardWidth,
-                            onMediaClick = onMediaClick
+                            onMediaClick = onMediaClick,
+                            onRemove = onRemoveFromHistory
                         )
                     }
                 }
@@ -145,11 +144,57 @@ fun HomeScreen(
 }
 
 @Composable
+private fun ContinueWatchingRow(
+    history: List<WatchHistoryEntity>,
+    cardWidth: androidx.compose.ui.unit.Dp,
+    onMediaClick: (Int, MediaType) -> Unit,
+    onRemove: (String) -> Unit
+) {
+    Column(modifier = Modifier.padding(top = 18.dp)) {
+        Text(
+            text = "Continue Watching",
+            color = Color.White,
+            fontSize = 18.sp,
+            fontWeight = FontWeight.Bold,
+            modifier = Modifier.padding(horizontal = 16.dp)
+        )
+        Spacer(Modifier.height(10.dp))
+        LazyRow(
+            contentPadding = PaddingValues(horizontal = 16.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            items(history, key = { it.key }) { entry ->
+                val type = if (entry.mediaType == "tv") MediaType.TV else MediaType.MOVIE
+                MediaPosterCard(
+                    item = MediaItem(
+                        id = entry.mediaId,
+                        title = entry.title,
+                        overview = "",
+                        posterUrl = entry.posterUrl,
+                        backdropUrl = entry.backdropUrl,
+                        releaseYear = "",
+                        rating = 0.0,
+                        mediaType = type
+                    ),
+                    cardWidth = cardWidth,
+                    progress = if (entry.durationMs > 0L) entry.positionMs.toFloat() / entry.durationMs else null,
+                    secondaryText = if (type == MediaType.TV) "S${entry.seasonNumber} • E${entry.episodeNumber}" else "",
+                    onRemove = { onRemove(entry.key) },
+                    onClick = { onMediaClick(entry.mediaId, type) }
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun HeroBanner(
     item: MediaItem,
     isTv: Boolean,
+    onWatchNow: () -> Unit,
     onOpenDetails: () -> Unit
 ) {
+    val isUpcoming = remember(item.releaseDate) { ReleaseDates.isUpcoming(item.releaseDate) }
     val bannerHeight = if (isTv) 320.dp else 360.dp
     Box(
         modifier = Modifier
@@ -197,15 +242,34 @@ private fun HeroBanner(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(12.dp))
-            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Button(
-                    onClick = onOpenDetails,
-                    colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
-                    shape = RoundedCornerShape(8.dp)
-                ) {
-                    Icon(Icons.Default.PlayArrow, contentDescription = null)
-                    Spacer(Modifier.width(4.dp))
-                    Text("Watch Now", fontWeight = FontWeight.Bold)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                if (isUpcoming) {
+                    // Not out yet: there is nothing to play, so don't offer to.
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        Text(
+                            text = "Coming ${ReleaseDates.display(item.releaseDate)}",
+                            color = Color.White,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
+                    Button(
+                        onClick = onWatchNow,
+                        colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
+                        shape = RoundedCornerShape(8.dp)
+                    ) {
+                        Icon(Icons.Default.PlayArrow, contentDescription = null)
+                        Spacer(Modifier.width(4.dp))
+                        Text("Watch Now", fontWeight = FontWeight.Bold)
+                    }
                 }
                 OutlinedButton(
                     onClick = onOpenDetails,

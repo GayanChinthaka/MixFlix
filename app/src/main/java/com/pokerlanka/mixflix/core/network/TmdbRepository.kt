@@ -255,6 +255,7 @@ class TmdbRepository(
             runtimeMinutes = dto.runtime ?: dto.episodeRunTime?.firstOrNull(),
             genres = dto.genres.map { it.name },
             mediaType = type,
+            releaseDate = (dto.releaseDate ?: dto.firstAirDate).orEmpty(),
             seasons = dto.seasons.orEmpty()
                 .filter { it.seasonNumber > 0 }
                 .map { SeasonSummary(it.seasonNumber, it.name ?: "Season ${it.seasonNumber}", it.episodeCount) }
@@ -290,7 +291,8 @@ class TmdbRepository(
             releaseYear = (releaseDate ?: firstAirDate)?.take(4).orEmpty(),
             rating = voteAverage,
             mediaType = defaultType,
-            genreIds = genreIds
+            genreIds = genreIds,
+            releaseDate = (releaseDate ?: firstAirDate).orEmpty()
         )
     }
 }
