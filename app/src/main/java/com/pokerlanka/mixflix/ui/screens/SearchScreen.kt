@@ -17,7 +17,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Search
+import androidx.annotation.StringRes
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import com.pokerlanka.mixflix.R
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
@@ -42,7 +48,9 @@ fun SearchScreen(
     results: List<MediaItem>,
     isSearching: Boolean,
     isTv: Boolean,
+    @StringRes errorRes: Int? = null,
     onQueryChange: (String) -> Unit,
+    onRetry: () -> Unit = {},
     onMediaClick: (Int, MediaType) -> Unit
 ) {
     Column(
@@ -87,6 +95,20 @@ fun SearchScreen(
             query.isBlank() -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
                     Text("Type a movie or series title to search", color = Color.Gray, fontSize = 15.sp)
+                }
+            }
+            errorRes != null -> {
+                Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
+                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        Text(stringResource(R.string.search_error_title), color = Color.White, fontSize = 16.sp)
+                        Spacer(Modifier.height(6.dp))
+                        Text(stringResource(errorRes), color = Color.Gray, fontSize = 14.sp, textAlign = TextAlign.Center)
+                        Spacer(Modifier.height(12.dp))
+                        Button(
+                            onClick = onRetry,
+                            colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed)
+                        ) { Text(stringResource(R.string.error_retry)) }
+                    }
                 }
             }
             results.isEmpty() -> {

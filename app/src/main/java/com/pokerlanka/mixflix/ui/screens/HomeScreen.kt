@@ -34,7 +34,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import coil.compose.AsyncImage
+import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.database.WatchHistoryEntity
 import com.pokerlanka.mixflix.core.model.MediaItem
 import com.pokerlanka.mixflix.core.model.MediaType
@@ -57,16 +60,16 @@ fun HomeScreen(
                 CircularProgressIndicator(color = MoviepireRed)
             }
         }
-        state.error != null -> {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        state.errorRes != null -> {
+            Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(state.error, color = Color.LightGray)
+                    Text(stringResource(state.errorRes), color = Color.LightGray, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(12.dp))
                     Button(
                         onClick = onRetry,
                         colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed)
                     ) {
-                        Text("Retry")
+                        Text(stringResource(R.string.error_retry))
                     }
                 }
             }

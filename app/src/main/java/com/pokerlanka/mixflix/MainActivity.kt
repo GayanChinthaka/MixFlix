@@ -1,6 +1,7 @@
 package com.pokerlanka.mixflix
 
 import android.app.PictureInPictureParams
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.Build
 import android.os.Bundle
@@ -75,21 +76,42 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
     private val isInPipModeState = mutableStateOf(false)
 
+    /** A title to open, from an Android TV home-screen channel. Cleared once shown. */
+    private val deepLinkState = mutableStateOf<Pair<Int, MediaType>?>(null)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        val intentMediaId = intent?.getIntExtra("extra_media_id", -1) ?: -1
-        val intentMediaType = intent?.getStringExtra("extra_media_type")
+        if (savedInstanceState == null) deepLinkState.value = intent.toDeepLink()
         setContent {
             MoviepireTheme {
                 MoviepireRoot(
                     viewModel = viewModel,
                     isInPipMode = isInPipModeState.value,
-                    initialMediaId = if (intentMediaId > 0) intentMediaId else null,
-                    initialMediaType = if (intentMediaType == "tv") MediaType.TV else MediaType.MOVIE
+                    deepLink = deepLinkState.value,
+                    onDeepLinkHandled = { deepLinkState.value = null }
                 )
             }
         }
+    }
+
+    // The activity is singleTop: a channel click while the app is open arrives here, not in onCreate.
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        intent.toDeepLink()?.let { deepLinkState.value = it }
+    }
+
+    private fun Intent?.toDeepLink(): Pair<Int, MediaType>? {
+        val id = this?.getIntExtra(EXTRA_MEDIA_ID, -1) ?: -1
+        if (id <= 0) return null
+        val type = if (this?.getStringExtra(EXTRA_MEDIA_TYPE) == "tv") MediaType.TV else MediaType.MOVIE
+        return id to type
+    }
+
+    companion object {
+        const val EXTRA_MEDIA_ID = "extra_media_id"
+        const val EXTRA_MEDIA_TYPE = "extra_media_type"
     }
 
     override fun onPictureInPictureModeChanged(
@@ -119,18 +141,18 @@ class MainActivity : ComponentActivity() {
 private fun MoviepireRoot(
     viewModel: MainViewModel,
     isInPipMode: Boolean,
-    initialMediaId: Int? = null,
-    initialMediaType: MediaType = MediaType.MOVIE
+    deepLink: Pair<Int, MediaType>?,
+    onDeepLinkHandled: () -> Unit
 ) {
     val isTv = viewModel.isTvDevice
     var currentTab by remember { mutableStateOf(AppTab.HOME) }
-    var selectedDetail by remember {
-        mutableStateOf(initialMediaId?.let { it to initialMediaType })
-    }
-    androidx.compose.runtime.LaunchedEffect(initialMediaId) {
-        if (initialMediaId != null) {
-            viewModel.loadDetails(initialMediaId, initialMediaType)
-        }
+    var selectedDetail by remember { mutableStateOf<Pair<Int, MediaType>?>(null) }
+    androidx.compose.runtime.LaunchedEffect(deepLink) {
+        val link = deepLink ?: return@LaunchedEffect
+        if (viewModel.playerState.value.active) viewModel.closePlayer()
+        selectedDetail = link
+        viewModel.loadDetails(link.first, link.second)
+        onDeepLinkHandled()
     }
 
     val homeState by viewModel.homeState.collectAsState()
@@ -139,6 +161,7 @@ private fun MoviepireRoot(
     val searchQuery by viewModel.searchQuery.collectAsState()
     val searchResults by viewModel.searchResults.collectAsState()
     val isSearching by viewModel.isSearching.collectAsState()
+    val searchErrorRes by viewModel.searchErrorRes.collectAsState()
     val detailsState by viewModel.detailsState.collectAsState()
     val playerState by viewModel.playerState.collectAsState()
     val settings by viewModel.settings.collectAsState()
@@ -212,6 +235,7 @@ private fun MoviepireRoot(
             savedHistory = savedHistory,
             pairedTvName = pairedTvName,
             onBack = { selectedDetail = null },
+            onRetry = { viewModel.loadDetails(detailId, detailType) },
             onToggleWatchlist = { viewModel.toggleWatchlist(it) },
             onSelectSeason = { seasonNum -> viewModel.selectSeason(detailId, seasonNum) },
             onPlayLocal = { details, season, ep, epLabel, resumePosMs ->
@@ -266,7 +290,9 @@ private fun MoviepireRoot(
                     results = searchResults,
                     isSearching = isSearching,
                     isTv = isTv,
+                    errorRes = searchErrorRes,
                     onQueryChange = { viewModel.onSearchQueryChanged(it) },
+                    onRetry = { viewModel.retrySearch() },
                     onMediaClick = openDetails
                 )
                 AppTab.WATCHLIST -> WatchlistScreen(

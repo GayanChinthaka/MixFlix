@@ -5,7 +5,10 @@ import android.net.nsd.NsdManager
 import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import com.google.gson.Gson
+import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.network.NetworkModule
+import com.pokerlanka.mixflix.core.util.AppLog
+import com.pokerlanka.mixflix.core.util.ErrorMessages
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -56,7 +59,9 @@ class PhoneRemoteClient(private val context: Context) {
                     if (service.serviceType.contains("moviepire")) {
                         @Suppress("DEPRECATION")
                         manager.resolveService(service, object : NsdManager.ResolveListener {
-                            override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {}
+                            override fun onResolveFailed(serviceInfo: NsdServiceInfo, errorCode: Int) {
+                                AppLog.w("Could not resolve TV ${serviceInfo.serviceName} (NSD error $errorCode)")
+                            }
                             override fun onServiceResolved(resolved: NsdServiceInfo) {
                                 @Suppress("DEPRECATION")
                                 val host = resolved.host?.hostAddress ?: return
@@ -82,7 +87,10 @@ class PhoneRemoteClient(private val context: Context) {
                 }
 
                 override fun onDiscoveryStopped(serviceType: String) {}
-                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {}
+                override fun onStartDiscoveryFailed(serviceType: String, errorCode: Int) {
+                    AppLog.w("TV discovery could not start (NSD error $errorCode)")
+                    _connectionError.value = context.getString(R.string.tv_discovery_failed, errorCode)
+                }
                 override fun onStopDiscoveryFailed(serviceType: String, errorCode: Int) {}
             }
             discoveryListener = listener
@@ -132,7 +140,8 @@ class PhoneRemoteClient(private val context: Context) {
             override fun onFailure(ws: WebSocket, t: Throwable, response: Response?) {
                 if (webSocket === ws) webSocket = null
                 _pairedTvName.value = null
-                _connectionError.value = t.localizedMessage ?: "Failed to connect to TV"
+                AppLog.w("TV connection to $host:$port failed", t)
+                _connectionError.value = context.getString(ErrorMessages.from(t))
             }
 
             override fun onClosed(ws: WebSocket, code: Int, reason: String) {

@@ -1,3 +1,26 @@
 <resources>
     <string name="app_name">MixFlix</string>
+
+    <!-- Errors shown to the viewer. Keep them short and say what to do next. -->
+    <string name="error_no_internet">No internet connection. Check your Wi-Fi or mobile data, then try again.</string>
+    <string name="error_timeout">The server is taking too long to answer. Try again.</string>
+    <string name="error_secure_connection">Could not make a secure connection. Check the date and time on this device, then try again.</string>
+    <string name="error_service_unavailable">The movie service is not available right now. Try again later.</string>
+    <string name="error_not_found">This title could not be found.</string>
+    <string name="error_too_many_requests">Too many requests. Wait a moment, then try again.</string>
+    <string name="error_server">The movie service is having problems. Try again later.</string>
+    <string name="error_generic">Something went wrong. Try again.</string>
+    <string name="error_retry">Retry</string>
+
+    <string name="search_error_title">Search did not work</string>
+    <string name="season_load_error">Could not load this season. %1$s</string>
+
+    <string name="player_error_connection">The connection dropped while playing. Check your internet, then tap Retry.</string>
+    <string name="player_error_server">This video would not play from any server. Tap Retry to try again.</string>
+    <string name="player_error_format">This video uses a format this device cannot play.</string>
+    <string name="player_error_not_found">This video was not found on any server. It may not be released yet, or the servers may be busy. Tap Retry to try again.</string>
+    <string name="player_error_code">Error code: %1$s</string>
+
+    <string name="tv_discovery_failed">Could not search for TVs on this Wi-Fi (code %1$d). Turn Wi-Fi off and on, then tap refresh.</string>
+    <string name="update_check_failed">Could not check for updates. %1$s</string>
 </resources>

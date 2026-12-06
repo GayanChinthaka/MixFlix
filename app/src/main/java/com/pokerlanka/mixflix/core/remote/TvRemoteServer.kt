@@ -21,6 +21,7 @@ import io.ktor.websocket.readText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import com.pokerlanka.mixflix.core.util.AppLog
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -192,7 +193,9 @@ class TvRemoteServer(private val context: Context) {
             }
             val listener = object : NsdManager.RegistrationListener {
                 override fun onServiceRegistered(info: NsdServiceInfo) {}
-                override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) {}
+                override fun onRegistrationFailed(info: NsdServiceInfo, errorCode: Int) {
+                    AppLog.w("TV could not advertise itself on the Wi-Fi (NSD error $errorCode); phones must pair by IP")
+                }
                 override fun onServiceUnregistered(info: NsdServiceInfo) {}
                 override fun onUnregistrationFailed(info: NsdServiceInfo, errorCode: Int) {}
             }

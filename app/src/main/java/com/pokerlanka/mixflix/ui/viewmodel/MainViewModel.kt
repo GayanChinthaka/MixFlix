@@ -28,7 +28,10 @@ import com.pokerlanka.mixflix.core.updater.UpdateCheckState
 import com.pokerlanka.mixflix.core.util.AppLog
 import coil.imageLoader
 import com.pokerlanka.mixflix.core.network.NetworkModule
+import com.pokerlanka.mixflix.core.util.ErrorMessages
 import com.pokerlanka.mixflix.core.util.suspendRunCatching
+import kotlinx.coroutines.withTimeoutOrNull
+import androidx.annotation.StringRes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
@@ -45,7 +48,7 @@ import kotlinx.coroutines.launch
 
 data class HomeUiState(
     val isLoading: Boolean = true,
-    val error: String? = null,
+    @StringRes val errorRes: Int? = null,
     val heroItem: MediaItem? = null,
     val trendingMovies: List<MediaItem> = emptyList(),
     val trendingTv: List<MediaItem> = emptyList(),
@@ -59,7 +62,8 @@ data class DetailsUiState(
     val details: MediaDetails? = null,
     val episodes: List<Episode> = emptyList(),
     val selectedSeason: Int = 1,
-    val error: String? = null
+    @StringRes val errorRes: Int? = null,
+    @StringRes val seasonErrorRes: Int? = null
 )
 
 data class PlayerSessionState(
@@ -82,6 +86,8 @@ data class PlayerSessionState(
     val onlineSubtitles: List<SubtitleTrack> = emptyList(),
     val error: String? = null
 )
+
+private const val PAIRING_TIMEOUT_MS = 10_000L
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -119,6 +125,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _isSearching = MutableStateFlow(false)
     val isSearching: StateFlow<Boolean> = _isSearching.asStateFlow()
+
+    private val _searchErrorRes = MutableStateFlow<Int?>(null)
+    val searchErrorRes: StateFlow<Int?> = _searchErrorRes.asStateFlow()
 
     private val _detailsState = MutableStateFlow(DetailsUiState())
     val detailsState: StateFlow<DetailsUiState> = _detailsState.asStateFlow()
@@ -177,7 +186,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun loadHome() {
         homeJob?.cancel()
         homeJob = viewModelScope.launch {
-            _homeState.value = _homeState.value.copy(isLoading = true, error = null)
+            _homeState.value = _homeState.value.copy(isLoading = true, errorRes = null)
             val startedAt = android.os.SystemClock.elapsedRealtime()
             // The five rows are independent: load them at the same time. One failed row
             // is shown as missing; the screen only shows an error if every row failed.
@@ -220,9 +229,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }.onFailure { err ->
+                AppLog.e("Home screen failed to load", err)
                 _homeState.value = _homeState.value.copy(
                     isLoading = false,
-                    error = err.localizedMessage ?: "Failed to load catalog"
+                    errorRes = ErrorMessages.from(err)
                 )
             }
         }
@@ -230,6 +240,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun onSearchQueryChanged(query: String) {
         _searchQuery.value = query
+        _searchErrorRes.value = null
         searchJob?.cancel()
         if (query.isBlank()) {
             _searchResults.value = emptyList()
@@ -239,10 +250,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         searchJob = viewModelScope.launch {
             kotlinx.coroutines.delay(350)
             _isSearching.value = true
-            runCatching { repo.search(query) }
-                .onSuccess { _searchResults.value = it }
+            suspendRunCatching { repo.search(query) }
+                .onSuccess {
+                    _searchResults.value = it
+                    _searchErrorRes.value = null
+                }
+                .onFailure { err ->
+                    AppLog.w("Search failed for \"$query\"", err)
+                    _searchResults.value = emptyList()
+                    _searchErrorRes.value = ErrorMessages.from(err)
+                }
             _isSearching.value = false
         }
+    }
+
+    fun retrySearch() {
+        onSearchQueryChanged(_searchQuery.value)
     }
 
     fun loadDetails(mediaId: Int, mediaType: MediaType) {
@@ -266,9 +289,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }.onSuccess {
                 _detailsState.value = it
             }.onFailure { err ->
+                AppLog.e("Details failed to load for ${mediaType.apiPath} $mediaId", err)
                 _detailsState.value = DetailsUiState(
                     isLoading = false,
-                    error = err.localizedMessage ?: "Failed to load details"
+                    errorRes = ErrorMessages.from(err)
                 )
             }
         }
@@ -277,10 +301,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun selectSeason(tvId: Int, seasonNumber: Int) {
         seasonJob?.cancel()
         seasonJob = viewModelScope.launch {
-            _detailsState.value = _detailsState.value.copy(selectedSeason = seasonNumber)
+            val previousSeason = _detailsState.value.selectedSeason
+            _detailsState.value = _detailsState.value.copy(selectedSeason = seasonNumber, seasonErrorRes = null)
             suspendRunCatching { repo.getEpisodes(tvId, seasonNumber) }
                 .onSuccess { eps ->
                     _detailsState.value = _detailsState.value.copy(episodes = eps)
+                }
+                .onFailure { err ->
+                    // Keep the season chip and the episode list in agreement.
+                    AppLog.w("Season $seasonNumber of tv $tvId failed to load", err)
+                    _detailsState.value = _detailsState.value.copy(
+                        selectedSeason = previousSeason,
+                        seasonErrorRes = ErrorMessages.from(err)
+                    )
                 }
         }
     }
@@ -528,12 +561,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun disconnectTvClients() { tvRemoteServer?.disconnectAll() }
 
     fun pairWithTv(host: String, port: Int, pin: String) {
-        phoneRemoteClient?.connectAndPair(host, port, pin)
+        val client = phoneRemoteClient ?: return
+        client.connectAndPair(host, port, pin)
         viewModelScope.launch {
-            kotlinx.coroutines.delay(1500)
-            val tvName = phoneRemoteClient?.pairedTvName?.value
-            if (!tvName.isNullOrBlank()) {
+            // Save the TV only once it has accepted the PIN, however long that takes.
+            val tvName = withTimeoutOrNull(PAIRING_TIMEOUT_MS) {
+                client.pairedTvName.first { !it.isNullOrBlank() }
+            }
+            if (tvName != null) {
                 settingsRepo.savePairedTv(host, port, pin, tvName)
+            } else {
+                AppLog.w("Pairing with $host:$port did not finish within ${PAIRING_TIMEOUT_MS / 1000}s")
             }
         }
     }

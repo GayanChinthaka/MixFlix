@@ -1,6 +1,10 @@
 package com.pokerlanka.mixflix.core.updater
 
+import androidx.annotation.StringRes
 import com.pokerlanka.mixflix.BuildConfig
+import com.pokerlanka.mixflix.core.util.AppLog
+import com.pokerlanka.mixflix.core.util.ErrorMessages
+import com.pokerlanka.mixflix.core.util.suspendRunCatching
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
@@ -22,7 +26,7 @@ sealed interface UpdateCheckState {
     data object Checking : UpdateCheckState
     data class UpdateAvailable(val release: ReleaseInfo) : UpdateCheckState
     data class UpToDate(val currentVersion: String) : UpdateCheckState
-    data class Error(val message: String) : UpdateCheckState
+    data class Error(@StringRes val messageRes: Int) : UpdateCheckState
 }
 
 /**
@@ -42,7 +46,7 @@ object MixFlixUpdater {
 
     suspend fun checkForUpdates(): UpdateCheckState = withContext(Dispatchers.IO) {
         val currentVersion = BuildConfig.VERSION_NAME
-        runCatching {
+        suspendRunCatching {
             val req = Request.Builder()
                 .url("https://api.github.com/repos/$GITHUB_REPO/releases/latest")
                 .header("Accept", "application/vnd.github+json")
@@ -53,7 +57,8 @@ object MixFlixUpdater {
                     return@withContext UpdateCheckState.UpToDate(currentVersion)
                 }
                 if (!resp.isSuccessful) {
-                    return@withContext UpdateCheckState.Error("GitHub returned HTTP ${resp.code}")
+                    AppLog.w("Update check: GitHub returned HTTP ${resp.code}")
+                    return@withContext UpdateCheckState.Error(ErrorMessages.fromHttpStatus(resp.code))
                 }
                 val json = JSONObject(resp.body?.string() ?: "{}")
                 val tag = json.optString("tag_name", "")
@@ -88,7 +93,8 @@ object MixFlixUpdater {
                 }
             }
         }.getOrElse { err ->
-            UpdateCheckState.Error(err.localizedMessage ?: "Failed to check for updates")
+            AppLog.w("Update check failed", err)
+            UpdateCheckState.Error(ErrorMessages.from(err))
         }
     }
 

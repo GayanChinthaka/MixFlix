@@ -58,6 +58,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -81,6 +82,7 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.pokerlanka.mixflix.BuildConfig
+import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.model.SourceProvider
 import com.pokerlanka.mixflix.core.remote.DiscoveredTv
 import com.pokerlanka.mixflix.core.remote.TvRemoteServer
@@ -924,7 +926,11 @@ private fun UpdaterSubScreen(
                             }
                         }
                         is UpdateCheckState.Error -> {
-                            Text(updateState.message, color = MoviepireRed, fontSize = 13.sp)
+                            Text(
+                                stringResource(R.string.update_check_failed, stringResource(updateState.messageRes)),
+                                color = MoviepireRed,
+                                fontSize = 13.sp
+                            )
                             Spacer(Modifier.height(10.dp))
                             OutlinedButton(onClick = onCheckUpdates) {
                                 Text("Retry", color = Color.White)

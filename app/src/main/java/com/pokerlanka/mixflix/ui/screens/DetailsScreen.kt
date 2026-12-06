@@ -48,7 +48,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import coil.compose.AsyncImage
+import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.database.WatchHistoryEntity
 import com.pokerlanka.mixflix.core.model.Episode
 import com.pokerlanka.mixflix.core.model.MediaDetails
@@ -66,6 +69,7 @@ fun DetailsScreen(
     savedHistory: WatchHistoryEntity? = null,
     pairedTvName: String?,
     onBack: () -> Unit,
+    onRetry: () -> Unit = {},
     onToggleWatchlist: (MediaDetails) -> Unit,
     onSelectSeason: (Int) -> Unit,
     onPlayLocal: (MediaDetails, Int, Int, String?, Long?) -> Unit,
@@ -77,12 +81,18 @@ fun DetailsScreen(
                 CircularProgressIndicator(color = MoviepireRed)
             }
         }
-        state.error != null -> {
-            Box(Modifier.fillMaxSize().background(DarkBackground), contentAlignment = Alignment.Center) {
+        state.errorRes != null -> {
+            Box(Modifier.fillMaxSize().background(DarkBackground).padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(state.error, color = Color.LightGray)
+                    Text(stringResource(state.errorRes), color = Color.LightGray, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(12.dp))
-                    OutlinedButton(onClick = onBack) { Text("Back", color = Color.White) }
+                    Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Button(
+                            onClick = onRetry,
+                            colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed)
+                        ) { Text(stringResource(R.string.error_retry)) }
+                        OutlinedButton(onClick = onBack) { Text("Back", color = Color.White) }
+                    }
                 }
             }
         }
@@ -313,6 +323,15 @@ fun DetailsScreen(
                                     )
                                 )
                             }
+                        }
+                        state.seasonErrorRes?.let { errorRes ->
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = stringResource(R.string.season_load_error, stringResource(errorRes)),
+                                color = MoviepireRed,
+                                fontSize = 13.sp,
+                                modifier = Modifier.padding(horizontal = 16.dp)
+                            )
                         }
                         Spacer(Modifier.height(12.dp))
                     }

@@ -13,6 +13,8 @@ import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.database.WatchHistoryEntity
 import com.pokerlanka.mixflix.core.model.MediaItem
 import com.pokerlanka.mixflix.core.model.MediaType
+import com.pokerlanka.mixflix.core.util.AppLog
+import com.pokerlanka.mixflix.core.util.suspendRunCatching
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -30,7 +32,7 @@ object TvHomeChannelsManager {
         trendingMovies: List<MediaItem>,
         trendingTv: List<MediaItem>
     ) = withContext(Dispatchers.IO) {
-        runCatching {
+        suspendRunCatching {
             if (continueWatching.isNotEmpty()) {
                 val cwItems = continueWatching.take(10).map {
                     MediaItem(
@@ -52,7 +54,7 @@ object TvHomeChannelsManager {
             if (trendingTv.isNotEmpty()) {
                 syncChannel(context, "trending_tv", "Trending TV Series", trendingTv.take(12), isDefault = false)
             }
-        }
+        }.onFailure { AppLog.w("Could not update the Android TV home-screen channels", it) }
     }
 
     private fun syncChannel(
@@ -65,15 +67,27 @@ object TvHomeChannelsManager {
         val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
         var channelId = prefs.getLong(key, -1L)
 
-        if (channelId == -1L) {
-            val builder = Channel.Builder()
-                .setType(TvContractCompat.Channels.TYPE_PREVIEW)
-                .setDisplayName(displayName)
-                .setAppLinkIntentUri(Uri.parse("mixflix://home"))
+        // Clicking the channel's logo opens the app. (Earlier versions pointed at a
+        // mixflix:// link that nothing handled, so existing channels are updated too.)
+        val openAppIntent = Intent(context, MainActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        val channel = Channel.Builder()
+            .setType(TvContractCompat.Channels.TYPE_PREVIEW)
+            .setDisplayName(displayName)
+            .setAppLinkIntent(openAppIntent)
+            .build()
 
+        if (channelId != -1L) {
+            context.contentResolver.update(
+                TvContractCompat.buildChannelUri(channelId),
+                channel.toContentValues(),
+                null,
+                null
+            )
+        } else {
             val channelUri = context.contentResolver.insert(
                 TvContractCompat.Channels.CONTENT_URI,
-                builder.build().toContentValues()
+                channel.toContentValues()
             ) ?: return
 
             channelId = ContentUris.parseId(channelUri)
@@ -98,8 +112,8 @@ object TvHomeChannelsManager {
         items.forEach { item ->
             val launchIntent = Intent(context, MainActivity::class.java).apply {
                 action = Intent.ACTION_VIEW
-                putExtra("extra_media_id", item.id)
-                putExtra("extra_media_type", item.mediaType.apiPath)
+                putExtra(MainActivity.EXTRA_MEDIA_ID, item.id)
+                putExtra(MainActivity.EXTRA_MEDIA_TYPE, item.mediaType.apiPath)
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             val programBuilder = PreviewProgram.Builder()

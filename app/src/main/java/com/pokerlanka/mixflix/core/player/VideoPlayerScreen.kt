@@ -121,7 +121,10 @@ import androidx.media3.ui.PlayerView
 import com.pokerlanka.mixflix.core.model.StreamResult
 import com.pokerlanka.mixflix.core.model.SubtitleTrack
 import com.pokerlanka.mixflix.core.network.NetworkModule
+import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.util.AppLog
+import com.pokerlanka.mixflix.core.util.ErrorMessages
+import androidx.compose.ui.res.stringResource
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharedFlow
 
@@ -176,8 +179,10 @@ fun VideoPlayerScreen(
     var isBuffering by remember(streamResult) { mutableStateOf(true) }
     var playbackSpeed by remember { mutableFloatStateOf(1f) }
     var retryNonce by remember { mutableIntStateOf(0) }
-    var allServersFailedError by remember { mutableStateOf<String?>(null) }
-    var playerError by remember(streamResult, selectedServerIndex, retryNonce) { mutableStateOf<String?>(null) }
+    // Error messages are string resources; the technical reason goes to the log.
+    var allServersFailedError by remember { mutableStateOf<Int?>(null) }
+    var playerError by remember(streamResult, selectedServerIndex, retryNonce) { mutableStateOf<Int?>(null) }
+    var playerErrorCode by remember(streamResult, selectedServerIndex, retryNonce) { mutableStateOf<String?>(null) }
 
     var qualityOptions by remember(streamResult) { mutableStateOf<List<VideoQualityOption>>(emptyList()) }
     var selectedQualityHeight by remember(streamResult) { mutableIntStateOf(defaultQualityHeight) }
@@ -239,7 +244,8 @@ fun VideoPlayerScreen(
         if (selectedServerIndex + 1 < candidateServers.size) {
             latestOnSwitchServer(selectedServerIndex + 1, resumePositionForSwitch())
         } else {
-            allServersFailedError = reason
+            AppLog.w("All ${candidateServers.size} servers failed; last reason: $reason")
+            allServersFailedError = R.string.player_error_not_found
         }
     }
 
@@ -252,7 +258,8 @@ fun VideoPlayerScreen(
         if (selectedServerIndex + 1 < candidateServers.size) {
             advanceOrFail("Playback failed (${error.errorCodeName}).")
         } else {
-            playerError = "Playback failed (${error.errorCodeName})."
+            playerError = ErrorMessages.forPlayback(error)
+            playerErrorCode = error.errorCodeName
         }
     }
 
@@ -550,7 +557,7 @@ fun VideoPlayerScreen(
         }
     }
 
-    val activeError = errorMessage ?: playerError ?: allServersFailedError
+    val activeError: String? = errorMessage ?: (playerError ?: allServersFailedError)?.let { stringResource(it) }
 
     Box(
         modifier = Modifier
@@ -1113,6 +1120,10 @@ fun VideoPlayerScreen(
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(activeError, color = Color.White, fontSize = 15.sp, textAlign = TextAlign.Center)
+                    playerErrorCode?.let { code ->
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Text(stringResource(R.string.player_error_code, code), color = Color.Gray, fontSize = 12.sp)
+                    }
                     Spacer(modifier = Modifier.height(18.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(16.dp)) {
                         Surface(

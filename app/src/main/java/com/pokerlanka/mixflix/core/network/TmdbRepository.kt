@@ -7,6 +7,8 @@ import com.pokerlanka.mixflix.core.model.MediaDetails
 import com.pokerlanka.mixflix.core.model.MediaItem
 import com.pokerlanka.mixflix.core.model.MediaType
 import com.pokerlanka.mixflix.core.model.SeasonSummary
+import com.pokerlanka.mixflix.core.util.AppLog
+import com.pokerlanka.mixflix.core.util.suspendRunCatching
 import android.content.Context
 import okhttp3.Cache
 import okhttp3.OkHttpClient
@@ -260,7 +262,9 @@ class TmdbRepository(
     }
 
     suspend fun getImdbId(id: Int, type: MediaType): String? =
-        runCatching { api.externalIds(type.apiPath, id).imdbId }.getOrNull()
+        suspendRunCatching { api.externalIds(type.apiPath, id).imdbId }
+            .onFailure { AppLog.w("No IMDb id for ${type.apiPath} $id; subtitle search will use the title", it) }
+            .getOrNull()
 
     suspend fun getEpisodes(tvId: Int, seasonNumber: Int): List<Episode> =
         api.tvSeason(tvId, seasonNumber).episodes.map { ep ->
