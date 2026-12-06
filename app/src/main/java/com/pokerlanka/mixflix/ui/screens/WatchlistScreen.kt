@@ -20,6 +20,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.res.stringResource
+import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.database.WatchlistEntity
 import com.pokerlanka.mixflix.core.model.MediaItem
 import com.pokerlanka.mixflix.core.model.MediaType
@@ -39,7 +41,7 @@ fun WatchlistScreen(
             .padding(16.dp)
     ) {
         Text(
-            text = "My Watchlist",
+            text = stringResource(R.string.watchlist_title),
             color = Color.White,
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold
@@ -48,7 +50,7 @@ fun WatchlistScreen(
 
         if (items.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Your watchlist is empty. Save movies or series to watch later.", color = Color.Gray)
+                Text(stringResource(R.string.watchlist_empty), color = Color.Gray)
             }
         } else {
             LazyVerticalGrid(

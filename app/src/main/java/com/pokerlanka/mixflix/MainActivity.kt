@@ -12,6 +12,8 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import androidx.annotation.StringRes
+import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.focusable
@@ -65,11 +67,11 @@ import com.pokerlanka.mixflix.ui.theme.MoviepireTheme
 import com.pokerlanka.mixflix.ui.viewmodel.MainViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 
-private enum class AppTab(val label: String, val icon: ImageVector) {
-    HOME("Home", Icons.Default.Home),
-    SEARCH("Search", Icons.Default.Search),
-    WATCHLIST("Watchlist", Icons.Default.Bookmark),
-    SETTINGS("Settings", Icons.Default.Settings)
+private enum class AppTab(@StringRes val labelRes: Int, val icon: ImageVector) {
+    HOME(R.string.tab_home, Icons.Default.Home),
+    SEARCH(R.string.tab_search, Icons.Default.Search),
+    WATCHLIST(R.string.tab_watchlist, Icons.Default.Bookmark),
+    SETTINGS(R.string.tab_settings, Icons.Default.Settings)
 }
 
 class MainActivity : ComponentActivity() {
@@ -209,7 +211,8 @@ private fun MoviepireRoot(
                 val sent = viewModel.castActivePlayerToTv(pos)
                 Toast.makeText(
                     context,
-                    if (sent) "Casting to $pairedTvName" else "Not connected to TV",
+                    if (sent) context.getString(R.string.cast_casting_to, pairedTvName.orEmpty())
+                    else context.getString(R.string.cast_not_connected),
                     Toast.LENGTH_SHORT
                 ).show()
                 if (sent) viewModel.closePlayer()
@@ -271,7 +274,8 @@ private fun MoviepireRoot(
                 )
                 Toast.makeText(
                     context,
-                    if (sent) "Playing on $pairedTvName" else "Not connected to TV",
+                    if (sent) context.getString(R.string.cast_playing_on, pairedTvName.orEmpty())
+                    else context.getString(R.string.cast_not_connected),
                     Toast.LENGTH_SHORT
                 ).show()
             }
@@ -391,7 +395,7 @@ private fun MoviepireRoot(
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = tab.icon,
-                                    contentDescription = tab.label,
+                                    contentDescription = stringResource(tab.labelRes),
                                     tint = if (selected || isFocused) Color.White else Color.Gray,
                                     modifier = Modifier.size(24.dp)
                                 )
@@ -419,8 +423,8 @@ private fun MoviepireRoot(
                             NavigationBarItem(
                                 selected = currentTab == tab,
                                 onClick = { currentTab = tab },
-                                icon = { Icon(tab.icon, contentDescription = tab.label) },
-                                label = { Text(tab.label) },
+                                icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
+                                label = { Text(stringResource(tab.labelRes)) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = MoviepireRed,
                                     selectedTextColor = Color.White,

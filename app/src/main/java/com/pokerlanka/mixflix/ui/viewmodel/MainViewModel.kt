@@ -28,6 +28,7 @@ import com.pokerlanka.mixflix.core.updater.UpdateCheckState
 import com.pokerlanka.mixflix.core.util.AppLog
 import coil.imageLoader
 import com.pokerlanka.mixflix.core.network.NetworkModule
+import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.util.ErrorMessages
 import com.pokerlanka.mixflix.core.util.suspendRunCatching
 import kotlinx.coroutines.withTimeoutOrNull
@@ -157,7 +158,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         mediaId = req.mediaId,
                         mediaType = req.mediaType,
                         title = req.title,
-                        subtitle = if (req.mediaType == MediaType.TV) "S${req.season} • E${req.episode}" else null,
+                        subtitle = if (req.mediaType == MediaType.TV) {
+                            application.getString(R.string.season_episode_short, req.season, req.episode)
+                        } else null,
                         posterUrl = null,
                         backdropUrl = null,
                         season = req.season,
@@ -493,7 +496,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             mediaId = p.mediaId,
             mediaType = MediaType.TV,
             title = p.title,
-            subtitle = "S${p.season} • E$nextEp",
+            subtitle = getApplication<Application>().getString(R.string.season_episode_short, p.season, nextEp),
             posterUrl = p.posterUrl,
             backdropUrl = p.backdropUrl,
             season = p.season,

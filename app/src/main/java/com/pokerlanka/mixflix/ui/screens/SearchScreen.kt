@@ -75,12 +75,12 @@ fun SearchScreen(
         OutlinedTextField(
             value = query,
             onValueChange = onQueryChange,
-            placeholder = { Text("Search movies & TV series...", color = Color.Gray) },
+            placeholder = { Text(stringResource(R.string.search_placeholder), color = Color.Gray) },
             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = Color.LightGray) },
             trailingIcon = {
                 if (query.isNotEmpty()) {
                     IconButton(onClick = { onQueryChange("") }) {
-                        Icon(Icons.Default.Clear, contentDescription = "Clear", tint = Color.LightGray)
+                        Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.search_clear), tint = Color.LightGray)
                     }
                 }
             },
@@ -109,7 +109,7 @@ fun SearchScreen(
             }
             query.isBlank() -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("Type a movie or series title to search", color = Color.Gray, fontSize = 15.sp)
+                    Text(stringResource(R.string.search_hint), color = Color.Gray, fontSize = 15.sp)
                 }
             }
             errorRes != null -> {
@@ -128,7 +128,7 @@ fun SearchScreen(
             }
             results.isEmpty() -> {
                 Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                    Text("No results found for \"$query\"", color = Color.Gray, fontSize = 15.sp)
+                    Text(stringResource(R.string.search_no_results, query), color = Color.Gray, fontSize = 15.sp)
                 }
             }
             else -> {

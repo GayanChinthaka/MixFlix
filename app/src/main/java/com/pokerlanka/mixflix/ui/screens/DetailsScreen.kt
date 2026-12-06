@@ -93,7 +93,7 @@ fun DetailsScreen(
                             onClick = onRetry,
                             colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed)
                         ) { Text(stringResource(R.string.error_retry)) }
-                        OutlinedButton(onClick = onBack) { Text("Back", color = Color.White) }
+                        OutlinedButton(onClick = onBack) { Text(stringResource(R.string.action_back), color = Color.White) }
                     }
                 }
             }
@@ -139,7 +139,7 @@ fun DetailsScreen(
                                 .padding(12.dp)
                                 .align(Alignment.TopStart)
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = Color.White)
                         }
                     }
                 }
@@ -154,8 +154,12 @@ fun DetailsScreen(
                         )
                         Spacer(Modifier.height(6.dp))
                         val isUpcoming = ReleaseDates.isUpcoming(details.releaseDate)
+                        val comingLabel = stringResource(R.string.coming_on_date, ReleaseDates.display(details.releaseDate))
+                        val firstEpLabel = firstEp?.let {
+                            stringResource(R.string.season_episode_title, state.selectedSeason, it.episodeNumber, it.name)
+                        }
                         val metaParts = buildList {
-                            if (isUpcoming) add("Coming ${ReleaseDates.display(details.releaseDate)}")
+                            if (isUpcoming) add(comingLabel)
                             else if (details.releaseYear.isNotBlank()) add(details.releaseYear)
                             if (details.rating > 0) add("★ ${String.format("%.1f", details.rating)}")
                             details.runtimeMinutes?.let { add("${it}m") }
@@ -171,7 +175,7 @@ fun DetailsScreen(
                         val canResume = savedHistory != null && savedHistory.positionMs > 2_000L
                         val targetSeason = if (canResume && details.mediaType == MediaType.TV) savedHistory!!.seasonNumber else state.selectedSeason
                         val targetEpisode = if (canResume && details.mediaType == MediaType.TV) savedHistory!!.episodeNumber else (firstEp?.episodeNumber ?: 1)
-                        val targetLabel = if (canResume && details.mediaType == MediaType.TV) savedHistory?.episodeTitle else firstEp?.let { "S${state.selectedSeason} • E${it.episodeNumber} ${it.name}" }
+                        val targetLabel = if (canResume && details.mediaType == MediaType.TV) savedHistory?.episodeTitle else firstEpLabel
 
                         Column(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
@@ -202,10 +206,10 @@ fun DetailsScreen(
                                     Spacer(Modifier.width(6.dp))
                                     Text(
                                         text = when {
-                                            isUpcoming -> "Not released yet"
-                                            canResume -> "Continue Watching"
-                                            details.mediaType == MediaType.TV -> "Play S${state.selectedSeason} E1"
-                                            else -> "Play Now"
+                                            isUpcoming -> stringResource(R.string.details_not_released)
+                                            canResume -> stringResource(R.string.details_continue_watching)
+                                            details.mediaType == MediaType.TV -> stringResource(R.string.details_play_season_first, state.selectedSeason)
+                                            else -> stringResource(R.string.details_play_now)
                                         },
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
@@ -221,13 +225,13 @@ fun DetailsScreen(
                                 ) {
                                     Icon(
                                         imageVector = if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                                        contentDescription = "Bookmark",
+                                        contentDescription = stringResource(R.string.details_bookmark),
                                         tint = if (isSaved) MoviepireRed else Color.White,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = if (isSaved) "Saved" else "Save",
+                                        text = stringResource(if (isSaved) R.string.details_saved else R.string.details_save),
                                         color = if (isSaved) MoviepireRed else Color.White,
                                         fontSize = 13.sp,
                                         maxLines = 1
@@ -249,7 +253,7 @@ fun DetailsScreen(
                                                     details,
                                                     state.selectedSeason,
                                                     firstEp?.episodeNumber ?: 1,
-                                                    firstEp?.let { "S${state.selectedSeason} • E${it.episodeNumber} ${it.name}" },
+                                                    firstEpLabel,
                                                     0L
                                                 )
                                             },
@@ -260,7 +264,7 @@ fun DetailsScreen(
                                             Icon(Icons.Default.Replay, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(6.dp))
                                             Text(
-                                                text = "Play from Beginning",
+                                                text = stringResource(R.string.details_play_from_beginning),
                                                 color = Color.White,
                                                 fontSize = 13.sp,
                                                 maxLines = 1,
@@ -285,7 +289,7 @@ fun DetailsScreen(
                                             Icon(Icons.Default.Cast, contentDescription = null, modifier = Modifier.size(18.dp))
                                             Spacer(Modifier.width(6.dp))
                                             Text(
-                                                text = "Play on TV",
+                                                text = stringResource(R.string.details_play_on_tv),
                                                 fontWeight = FontWeight.Bold,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -310,7 +314,7 @@ fun DetailsScreen(
                     item {
                         Spacer(Modifier.height(20.dp))
                         Text(
-                            text = "Seasons",
+                            text = stringResource(R.string.details_seasons),
                             color = Color.White,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
@@ -403,7 +407,7 @@ private fun EpisodeRow(
             Spacer(Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "${episode.episodeNumber}. ${episode.name}",
+                    text = stringResource(R.string.details_episode_number_title, episode.episodeNumber, episode.name),
                     color = Color.White,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
@@ -421,7 +425,7 @@ private fun EpisodeRow(
             }
             if (hasPairedTv) {
                 IconButton(onClick = onPlayOnTv) {
-                    Icon(Icons.Default.Cast, contentDescription = "Play on TV", tint = Color(0xFF58A6FF))
+                    Icon(Icons.Default.Cast, contentDescription = stringResource(R.string.details_play_on_tv), tint = Color(0xFF58A6FF))
                 }
             }
         }

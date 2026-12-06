@@ -1,0 +1,32 @@
+<resources>
+    <!-- Video player -->
+    <string name="player_finding_stream">Finding stream on %1$s (%2$d/%3$d)…</string>
+    <string name="player_try_next_server">Try next server</string>
+    <string name="player_cancel">Cancel</string>
+    <string name="player_buffering">Buffering...</string>
+    <string name="player_unlock">Unlock</string>
+    <string name="player_tap_to_unlock">Tap to Unlock</string>
+    <string name="player_back">Back</string>
+    <string name="player_watch_on_tv">Watch on TV</string>
+    <string name="player_lock">Lock</string>
+    <string name="player_rewind_10">Rewind 10s</string>
+    <string name="player_forward_10">Forward 10s</string>
+    <string name="player_play">Play</string>
+    <string name="player_pause">Pause</string>
+    <string name="player_speed_value">%1$sx</string>
+    <string name="player_quality_auto_short">Quality: Auto</string>
+    <string name="player_quality_height">%1$dp</string>
+    <string name="player_subtitles_count">Subtitles (%1$d)</string>
+    <string name="player_next_episode">Next Ep</string>
+    <string name="player_retry">Retry</string>
+
+    <string name="player_menu_quality_title">Video Quality</string>
+    <string name="player_menu_quality_auto">Auto (Best)</string>
+    <string name="player_menu_speed_title">Playback Speed</string>
+    <string name="player_menu_subtitles_title">Subtitles (Sinhala / English)</string>
+    <string name="player_menu_subtitles_off">Off</string>
+    <string name="player_menu_subtitle_pending">%1$s (tap to load)</string>
+    <string name="player_menu_load_local_subtitle">Load .SRT / .VTT from Phone</string>
+    <string name="player_local_subtitle_label">Local Subtitle (.srt/.vtt)</string>
+    <string name="player_subtitle_fallback">Subtitle %1$d</string>
+</resources>

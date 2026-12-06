@@ -21,6 +21,7 @@ import io.ktor.websocket.readText
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.util.AppLog
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -138,7 +139,7 @@ class TvRemoteServer(private val context: Context) {
                                         PlayOnTvRequest(
                                             mediaId = id,
                                             mediaType = type,
-                                            title = cmd.title ?: "Title #$id",
+                                            title = cmd.title ?: context.getString(R.string.remote_untitled, id),
                                             season = cmd.season,
                                             episode = cmd.episode,
                                             source = source,

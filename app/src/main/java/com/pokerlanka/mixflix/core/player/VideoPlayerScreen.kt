@@ -301,7 +301,7 @@ fun VideoPlayerScreen(
             delay(streamTimeoutSeconds.coerceAtLeast(5) * 1000L)
             if (streamResult == null && allServersFailedError == null) {
                 AppLog.w("No stream from ${candidateServers.getOrNull(selectedServerIndex)?.first} within ${streamTimeoutSeconds}s")
-                advanceOrFail("No working video stream found right now. Try increasing timeout in Settings or Retry.")
+                advanceOrFail("no stream within ${streamTimeoutSeconds}s")
             }
         }
     }
@@ -411,7 +411,7 @@ fun VideoPlayerScreen(
         if (uri != null) {
             val track = SubtitleTrack(
                 url = uri.toString(),
-                label = "Local Subtitle (.srt/.vtt)",
+                label = context.getString(R.string.player_local_subtitle_label),
                 language = "si"
             )
             localSubtitles = localSubtitles + track
@@ -430,14 +430,15 @@ fun VideoPlayerScreen(
                     for (i in 0 until group.length) {
                         val fmt = group.getTrackFormat(i)
                         if (fmt.height > 0 && qList.none { it.height == fmt.height }) {
-                            qList.add(VideoQualityOption("${fmt.height}p", fmt.height, fmt.width))
+                            qList.add(VideoQualityOption(context.getString(R.string.player_quality_height, fmt.height), fmt.height, fmt.width))
                         }
                     }
                 }
                 C.TRACK_TYPE_TEXT -> {
                     for (i in 0 until group.length) {
                         val fmt = group.getTrackFormat(i)
-                        val label = fmt.label ?: fmt.language?.uppercase() ?: "Subtitle ${sList.size + 1}"
+                        val label = fmt.label ?: fmt.language?.uppercase()
+                            ?: context.getString(R.string.player_subtitle_fallback, sList.size + 1)
                         val idx = sList.size
                         sList.add(SubtitleTrackOption(label, gIdx, i))
                         if (group.isTrackSelected(i)) {
@@ -742,7 +743,12 @@ fun VideoPlayerScreen(
                     if (streamResult == null) {
                         val serverName = candidateServers.getOrNull(selectedServerIndex)?.first.orEmpty()
                         Text(
-                            text = "Finding stream on $serverName (${selectedServerIndex + 1}/${candidateServers.size})…",
+                            text = stringResource(
+                                R.string.player_finding_stream,
+                                serverName,
+                                selectedServerIndex + 1,
+                                candidateServers.size
+                            ),
                             color = Color.White,
                             fontSize = 14.sp
                         )
@@ -755,15 +761,15 @@ fun VideoPlayerScreen(
                                 ) {
                                     Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("Try next server", color = Color.White, fontSize = 13.sp)
+                                    Text(stringResource(R.string.player_try_next_server), color = Color.White, fontSize = 13.sp)
                                 }
                             }
                             FocusablePlayerPill(onClick = onBack, containerColor = Color.White.copy(alpha = 0.12f)) {
-                                Text("Cancel", color = Color.White, fontSize = 13.sp)
+                                Text(stringResource(R.string.player_cancel), color = Color.White, fontSize = 13.sp)
                             }
                         }
                     } else {
-                        Text(text = "Buffering...", color = Color.White, fontSize = 14.sp)
+                        Text(text = stringResource(R.string.player_buffering), color = Color.White, fontSize = 14.sp)
                     }
                 }
             }
@@ -790,9 +796,9 @@ fun VideoPlayerScreen(
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Default.Lock, contentDescription = "Unlock", tint = Color(0xFFE50914), modifier = Modifier.size(18.dp))
+                            Icon(Icons.Default.Lock, contentDescription = stringResource(R.string.player_unlock), tint = Color(0xFFE50914), modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(6.dp))
-                            Text("Tap to Unlock", color = Color.White, fontSize = 12.sp)
+                            Text(stringResource(R.string.player_tap_to_unlock), color = Color.White, fontSize = 12.sp)
                         }
                     }
                 }
@@ -821,7 +827,7 @@ fun VideoPlayerScreen(
                             shape = CircleShape,
                             modifier = Modifier.size(44.dp)
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.player_back), tint = Color.White)
                         }
                         Spacer(modifier = Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
@@ -837,7 +843,7 @@ fun VideoPlayerScreen(
                                     shape = CircleShape,
                                     modifier = Modifier.size(44.dp)
                                 ) {
-                                    Icon(Icons.Default.Cast, contentDescription = "Watch on TV", tint = Color(0xFF58A6FF))
+                                    Icon(Icons.Default.Cast, contentDescription = stringResource(R.string.player_watch_on_tv), tint = Color(0xFF58A6FF))
                                 }
                             }
                             FocusablePlayerIcon(
@@ -845,7 +851,7 @@ fun VideoPlayerScreen(
                                 shape = CircleShape,
                                 modifier = Modifier.size(44.dp)
                             ) {
-                                Icon(Icons.Default.LockOpen, contentDescription = "Lock", tint = Color.White)
+                                Icon(Icons.Default.LockOpen, contentDescription = stringResource(R.string.player_lock), tint = Color.White)
                             }
                         }
                     }
@@ -869,7 +875,7 @@ fun VideoPlayerScreen(
                                         down = speedFocusRequester
                                     }
                             ) {
-                                Icon(Icons.Default.Replay10, contentDescription = "Rewind 10s", tint = Color.White, modifier = Modifier.size(32.dp))
+                                Icon(Icons.Default.Replay10, contentDescription = stringResource(R.string.player_rewind_10), tint = Color.White, modifier = Modifier.size(32.dp))
                             }
                             FocusablePlayerIcon(
                                 onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
@@ -886,7 +892,7 @@ fun VideoPlayerScreen(
                             ) {
                                 Icon(
                                     imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = if (isPlaying) "Pause" else "Play",
+                                    contentDescription = stringResource(if (isPlaying) R.string.player_pause else R.string.player_play),
                                     tint = Color.White,
                                     modifier = Modifier.size(42.dp)
                                 )
@@ -903,7 +909,7 @@ fun VideoPlayerScreen(
                                         down = subtitleFocusRequester
                                     }
                             ) {
-                                Icon(Icons.Default.Forward10, contentDescription = "Forward 10s", tint = Color.White, modifier = Modifier.size(32.dp))
+                                Icon(Icons.Default.Forward10, contentDescription = stringResource(R.string.player_forward_10), tint = Color.White, modifier = Modifier.size(32.dp))
                             }
                         }
 
@@ -995,7 +1001,7 @@ fun VideoPlayerScreen(
                                 ) {
                                     Icon(Icons.Default.Speed, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(5.dp))
-                                    Text("${playbackSpeed}x", color = Color.White, fontSize = 12.sp)
+                                    Text(stringResource(R.string.player_speed_value, playbackSpeed.toString()), color = Color.White, fontSize = 12.sp)
                                 }
                                 FocusablePlayerPill(
                                     onClick = {
@@ -1012,7 +1018,12 @@ fun VideoPlayerScreen(
                                 ) {
                                     Icon(Icons.Default.HighQuality, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(5.dp))
-                                    Text(if (selectedQualityHeight == 0) "Quality: Auto" else "${selectedQualityHeight}p", color = Color.White, fontSize = 12.sp)
+                                    Text(
+                                        if (selectedQualityHeight == 0) stringResource(R.string.player_quality_auto_short)
+                                        else stringResource(R.string.player_quality_height, selectedQualityHeight),
+                                        color = Color.White,
+                                        fontSize = 12.sp
+                                    )
                                 }
                                 FocusablePlayerPill(
                                     onClick = {
@@ -1035,7 +1046,7 @@ fun VideoPlayerScreen(
                                     )
                                     Spacer(Modifier.width(5.dp))
                                     val subCount = subtitleOptions.size + pendingSubtitles.size
-                                    Text("Subtitles ($subCount)", color = Color.White, fontSize = 12.sp)
+                                    Text(stringResource(R.string.player_subtitles_count, subCount), color = Color.White, fontSize = 12.sp)
                                 }
                                 if (hasNextEpisode) {
                                     FocusablePlayerPill(
@@ -1052,7 +1063,7 @@ fun VideoPlayerScreen(
                                     ) {
                                         Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(4.dp))
-                                        Text("Next Ep", color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                        Text(stringResource(R.string.player_next_episode), color = Color.White, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
                                     }
                                 }
                             }
@@ -1064,8 +1075,8 @@ fun VideoPlayerScreen(
 
         if (showQualityMenu) {
             TrackPickerOverlay(
-                title = "Video Quality",
-                items = listOf("Auto (Best)") + qualityOptions.map { it.label },
+                title = stringResource(R.string.player_menu_quality_title),
+                items = listOf(stringResource(R.string.player_menu_quality_auto)) + qualityOptions.map { it.label },
                 selectedIndex = if (selectedQualityHeight == 0) 0 else {
                     val idx = qualityOptions.indexOfFirst { it.height == selectedQualityHeight }
                     if (idx >= 0) idx + 1 else 0
@@ -1090,8 +1101,8 @@ fun VideoPlayerScreen(
         if (showSpeedMenu) {
             val speeds = listOf(0.5f, 0.75f, 1.0f, 1.25f, 1.5f, 2.0f)
             TrackPickerOverlay(
-                title = "Playback Speed",
-                items = speeds.map { "${it}x" },
+                title = stringResource(R.string.player_menu_speed_title),
+                items = speeds.map { stringResource(R.string.player_speed_value, it.toString()) },
                 selectedIndex = speeds.indexOf(playbackSpeed).takeIf { it >= 0 } ?: speeds.indexOf(1.0f),
                 onSelect = { idx ->
                     playbackSpeed = speeds[idx]
@@ -1104,11 +1115,11 @@ fun VideoPlayerScreen(
 
         if (showSubtitleMenu) {
             TrackPickerOverlay(
-                title = "Subtitles (Sinhala / English)",
-                items = listOf("Off") + subtitleOptions.map { it.label } +
-                    pendingSubtitles.map { "${it.label} (tap to load)" },
+                title = stringResource(R.string.player_menu_subtitles_title),
+                items = listOf(stringResource(R.string.player_menu_subtitles_off)) + subtitleOptions.map { it.label } +
+                    pendingSubtitles.map { stringResource(R.string.player_menu_subtitle_pending, it.label) },
                 selectedIndex = if (selectedSubtitleIdx < 0) 0 else selectedSubtitleIdx + 1,
-                extraActionLabel = "Load .SRT / .VTT from Phone",
+                extraActionLabel = stringResource(R.string.player_menu_load_local_subtitle),
                 onExtraAction = {
                     showSubtitleMenu = false
                     localSubLauncher.launch(arrayOf("*/*"))
@@ -1183,7 +1194,7 @@ fun VideoPlayerScreen(
                                 }
                         ) {
                             Text(
-                                "Retry",
+                                stringResource(R.string.player_retry),
                                 color = Color.White,
                                 fontWeight = FontWeight.Bold,
                                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
@@ -1201,7 +1212,7 @@ fun VideoPlayerScreen(
                                 .clickable { onBack() }
                         ) {
                             Text(
-                                "Back",
+                                stringResource(R.string.player_back),
                                 color = Color.White,
                                 fontWeight = FontWeight.SemiBold,
                                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)

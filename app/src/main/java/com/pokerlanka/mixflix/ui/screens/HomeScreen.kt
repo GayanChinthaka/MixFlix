@@ -115,27 +115,27 @@ fun HomeScreen(
 
                 if (state.trendingMovies.isNotEmpty()) {
                     item {
-                        MediaCarousel("Trending Movies", state.trendingMovies, cardWidth, onMediaClick)
+                        MediaCarousel(stringResource(R.string.home_trending_movies), state.trendingMovies, cardWidth, onMediaClick)
                     }
                 }
                 if (state.trendingTv.isNotEmpty()) {
                     item {
-                        MediaCarousel("Trending TV Series", state.trendingTv, cardWidth, onMediaClick)
+                        MediaCarousel(stringResource(R.string.home_trending_tv), state.trendingTv, cardWidth, onMediaClick)
                     }
                 }
                 if (state.popularMovies.isNotEmpty()) {
                     item {
-                        MediaCarousel("Popular Movies", state.popularMovies, cardWidth, onMediaClick)
+                        MediaCarousel(stringResource(R.string.home_popular_movies), state.popularMovies, cardWidth, onMediaClick)
                     }
                 }
                 if (state.popularTv.isNotEmpty()) {
                     item {
-                        MediaCarousel("Popular TV Series", state.popularTv, cardWidth, onMediaClick)
+                        MediaCarousel(stringResource(R.string.home_popular_tv), state.popularTv, cardWidth, onMediaClick)
                     }
                 }
                 if (state.topRatedMovies.isNotEmpty()) {
                     item {
-                        MediaCarousel("Top Rated Movies", state.topRatedMovies, cardWidth, onMediaClick)
+                        MediaCarousel(stringResource(R.string.home_top_rated_movies), state.topRatedMovies, cardWidth, onMediaClick)
                     }
                 }
             }
@@ -152,7 +152,7 @@ private fun ContinueWatchingRow(
 ) {
     Column(modifier = Modifier.padding(top = 18.dp)) {
         Text(
-            text = "Continue Watching",
+            text = stringResource(R.string.home_continue_watching),
             color = Color.White,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
@@ -178,7 +178,9 @@ private fun ContinueWatchingRow(
                     ),
                     cardWidth = cardWidth,
                     progress = if (entry.durationMs > 0L) entry.positionMs.toFloat() / entry.durationMs else null,
-                    secondaryText = if (type == MediaType.TV) "S${entry.seasonNumber} • E${entry.episodeNumber}" else "",
+                    secondaryText = if (type == MediaType.TV) {
+                        stringResource(R.string.season_episode_short, entry.seasonNumber, entry.episodeNumber)
+                    } else "",
                     onRemove = { onRemove(entry.key) },
                     onClick = { onMediaClick(entry.mediaId, type) }
                 )
@@ -255,7 +257,7 @@ private fun HeroBanner(
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
-                            text = "Coming ${ReleaseDates.display(item.releaseDate)}",
+                            text = stringResource(R.string.coming_on_date, ReleaseDates.display(item.releaseDate)),
                             color = Color.White,
                             fontWeight = FontWeight.Bold
                         )
@@ -268,14 +270,14 @@ private fun HeroBanner(
                     ) {
                         Icon(Icons.Default.PlayArrow, contentDescription = null)
                         Spacer(Modifier.width(4.dp))
-                        Text("Watch Now", fontWeight = FontWeight.Bold)
+                        Text(stringResource(R.string.home_watch_now), fontWeight = FontWeight.Bold)
                     }
                 }
                 OutlinedButton(
                     onClick = onOpenDetails,
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text("Details", color = Color.White)
+                    Text(stringResource(R.string.home_details), color = Color.White)
                 }
             }
         }

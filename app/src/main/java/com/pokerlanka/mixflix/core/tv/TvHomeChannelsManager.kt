@@ -46,13 +46,13 @@ object TvHomeChannelsManager {
                         mediaType = if (it.mediaType == "tv") MediaType.TV else MediaType.MOVIE
                     )
                 }
-                syncChannel(context, "continue_watching", "Continue Watching", cwItems, isDefault = true)
+                syncChannel(context, "continue_watching", context.getString(R.string.home_continue_watching), cwItems, isDefault = true)
             }
             if (trendingMovies.isNotEmpty()) {
-                syncChannel(context, "trending_movies", "Trending Movies", trendingMovies.take(12), isDefault = true)
+                syncChannel(context, "trending_movies", context.getString(R.string.home_trending_movies), trendingMovies.take(12), isDefault = true)
             }
             if (trendingTv.isNotEmpty()) {
-                syncChannel(context, "trending_tv", "Trending TV Series", trendingTv.take(12), isDefault = false)
+                syncChannel(context, "trending_tv", context.getString(R.string.home_trending_tv), trendingTv.take(12), isDefault = false)
             }
         }.onFailure { AppLog.w("Could not update the Android TV home-screen channels", it) }
     }

@@ -58,7 +58,6 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -71,6 +70,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.pluralStringResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -213,16 +214,16 @@ private fun SettingsMainMenu(
     onNavigate: (SettingsSection) -> Unit
 ) {
     val context = LocalContext.current
-    val qualityLabel = if (settings.defaultQuality == 0) "Auto (Best)" else "${settings.defaultQuality}p"
+    val qualityLabel = if (settings.defaultQuality == 0) stringResource(R.string.settings_quality_auto) else stringResource(R.string.settings_quality_value, settings.defaultQuality)
     val subLabel = when (settings.defaultSubtitleLang) {
-        "si" -> "සිංහල (Sinhala)"
-        "en" -> "English"
-        else -> "Off"
+        "si" -> stringResource(R.string.settings_subtitle_sinhala_long)
+        "en" -> stringResource(R.string.settings_subtitle_english)
+        else -> stringResource(R.string.settings_subtitle_off)
     }
     val deviceDesc = if (isTv) {
-        if (tvConnectedClients > 0) "$tvConnectedClients phone(s) connected" else "Pair with phone via 6-digit PIN or QR"
+        if (tvConnectedClients > 0) pluralStringResource(R.plurals.settings_phones_connected, tvConnectedClients, tvConnectedClients) else stringResource(R.string.settings_pair_phone_desc)
     } else {
-        if (!pairedTvName.isNullOrBlank()) "Connected to $pairedTvName" else "Pair with Android TV"
+        if (!pairedTvName.isNullOrBlank()) stringResource(R.string.settings_connected_to, pairedTvName) else stringResource(R.string.settings_pair_android_tv)
     }
 
     LazyColumn(
@@ -234,7 +235,7 @@ private fun SettingsMainMenu(
     ) {
         item {
             Text(
-                text = "Settings",
+                text = stringResource(R.string.settings_title),
                 color = Color.White,
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
@@ -244,18 +245,18 @@ private fun SettingsMainMenu(
 
         item {
             Material3SettingsGroup(
-                title = "Content & Playback",
+                title = stringResource(R.string.settings_group_content_playback),
                 items = listOf(
                     Material3SettingsItem(
                         icon = Icons.Default.Language,
-                        title = "Stream Source",
+                        title = stringResource(R.string.settings_section_stream_source),
                         description = settings.selectedSource.displayName,
                         onClick = { onNavigate(SettingsSection.STREAM_SOURCE) }
                     ),
                     Material3SettingsItem(
                         icon = Icons.Default.PlayCircle,
-                        title = "Player",
-                        description = "Quality: $qualityLabel • Subtitles: $subLabel",
+                        title = stringResource(R.string.settings_section_player),
+                        description = stringResource(R.string.settings_player_summary, qualityLabel, subLabel),
                         onClick = { onNavigate(SettingsSection.PLAYER) }
                     )
                 )
@@ -264,18 +265,18 @@ private fun SettingsMainMenu(
 
         item {
             Material3SettingsGroup(
-                title = "Devices & Data",
+                title = stringResource(R.string.settings_group_devices_data),
                 items = listOf(
                     Material3SettingsItem(
                         icon = Icons.Default.Devices,
-                        title = "Connect Device",
+                        title = stringResource(R.string.settings_section_connect_device),
                         description = deviceDesc,
                         onClick = { onNavigate(SettingsSection.CONNECT_DEVICE) }
                     ),
                     Material3SettingsItem(
                         icon = Icons.Default.Storage,
-                        title = "Storage",
-                        description = "Cache: ${Formatter.formatShortFileSize(context, cacheSizeBytes)}",
+                        title = stringResource(R.string.settings_section_storage),
+                        description = stringResource(R.string.settings_cache_summary, Formatter.formatShortFileSize(context, cacheSizeBytes)),
                         onClick = { onNavigate(SettingsSection.STORAGE) }
                     )
                 )
@@ -284,18 +285,18 @@ private fun SettingsMainMenu(
 
         item {
             Material3SettingsGroup(
-                title = "App & Updates",
+                title = stringResource(R.string.settings_group_app_updates),
                 items = listOf(
                     Material3SettingsItem(
                         icon = Icons.Default.SystemUpdate,
-                        title = "Updater",
-                        description = "Current version: v${BuildConfig.VERSION_NAME}",
+                        title = stringResource(R.string.settings_section_updater),
+                        description = stringResource(R.string.settings_current_version, BuildConfig.VERSION_NAME),
                         onClick = { onNavigate(SettingsSection.UPDATER) }
                     ),
                     Material3SettingsItem(
                         icon = Icons.Default.Info,
-                        title = "About",
-                        description = "MixFlix • ${BuildConfig.APPLICATION_ID}",
+                        title = stringResource(R.string.settings_section_about),
+                        description = stringResource(R.string.settings_about_summary, BuildConfig.APPLICATION_ID),
                         onClick = { onNavigate(SettingsSection.ABOUT) }
                     )
                 )
@@ -322,7 +323,7 @@ private fun SubScreenScaffold(
             verticalAlignment = Alignment.CenterVertically
         ) {
             IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back", tint = Color.White)
+                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.settings_back), tint = Color.White)
             }
             Spacer(Modifier.width(4.dp))
             Text(title, color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
@@ -345,13 +346,13 @@ private fun StreamSourceSettingsSubScreen(
     var customName by remember { mutableStateOf("") }
     var customUrl by remember { mutableStateOf("") }
 
-    SubScreenScaffold(title = "Stream Source", onBack = onBack) {
+    SubScreenScaffold(title = stringResource(R.string.settings_section_stream_source), onBack = onBack) {
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                SectionCard("Select Primary Source") {
+                SectionCard(stringResource(R.string.settings_select_primary_source)) {
                     SourceProvider.entries.forEach { provider ->
                         Row(
                             modifier = Modifier
@@ -378,11 +379,11 @@ private fun StreamSourceSettingsSubScreen(
             }
 
             item {
-                SectionCard("Add Custom Site URL") {
+                SectionCard(stringResource(R.string.settings_add_custom_site)) {
                     OutlinedTextField(
                         value = customName,
                         onValueChange = { customName = it },
-                        placeholder = { Text("Site Name (optional)", color = Color.Gray) },
+                        placeholder = { Text(stringResource(R.string.settings_site_name_hint), color = Color.Gray) },
                         singleLine = true,
                         colors = textFieldColors(),
                         modifier = Modifier.fillMaxWidth()
@@ -409,12 +410,12 @@ private fun StreamSourceSettingsSubScreen(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = null)
                         Spacer(Modifier.width(6.dp))
-                        Text("Save Custom URL")
+                        Text(stringResource(R.string.settings_save_custom_url))
                     }
 
                     if (settings.customSites.isNotEmpty()) {
                         Spacer(Modifier.height(14.dp))
-                        Text("Saved Custom Sites", color = Color.LightGray, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                        Text(stringResource(R.string.settings_saved_custom_sites), color = Color.LightGray, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                         settings.customSites.forEach { site ->
                             val isActive = settings.selectedSource == SourceProvider.CUSTOM &&
                                 settings.activeCustomSite?.id == site.id
@@ -435,7 +436,7 @@ private fun StreamSourceSettingsSubScreen(
                                     Text(site.baseUrl, color = Color.Gray, fontSize = 12.sp)
                                 }
                                 IconButton(onClick = { onRemoveCustomSite(site.id) }) {
-                                    Icon(Icons.Default.Delete, contentDescription = "Delete", tint = Color.Gray)
+                                    Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.settings_delete), tint = Color.Gray)
                                 }
                             }
                         }
@@ -455,25 +456,34 @@ private fun PlayerSettingsSubScreen(
     onSetPipEnabled: (Boolean) -> Unit,
     onSetStreamTimeoutSeconds: (Int) -> Unit
 ) {
-    val qualities = listOf(0 to "Auto (Best)", 1080 to "1080p Full HD", 720 to "720p HD", 480 to "480p SD")
-    val subLanguages = listOf("off" to "Off", "en" to "English", "si" to "සිංහල")
+    val qualities = listOf(
+        0 to stringResource(R.string.settings_quality_auto),
+        1080 to stringResource(R.string.settings_quality_1080),
+        720 to stringResource(R.string.settings_quality_720),
+        480 to stringResource(R.string.settings_quality_480)
+    )
+    val subLanguages = listOf(
+        "off" to stringResource(R.string.settings_subtitle_off),
+        "en" to stringResource(R.string.settings_subtitle_english),
+        "si" to stringResource(R.string.settings_subtitle_sinhala)
+    )
     val timeouts = listOf(10, 15, 25, 40)
 
-    SubScreenScaffold(title = "Player", onBack = onBack) {
+    SubScreenScaffold(title = stringResource(R.string.settings_section_player), onBack = onBack) {
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                SectionCard("Picture-in-Picture (PiP)") {
+                SectionCard(stringResource(R.string.settings_pip_title)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Enable PiP Mode", color = Color.White, fontSize = 15.sp)
-                            Text("Minimize video into a floating window when leaving the app", color = Color.Gray, fontSize = 12.sp)
+                            Text(stringResource(R.string.settings_pip_enable), color = Color.White, fontSize = 15.sp)
+                            Text(stringResource(R.string.settings_pip_desc), color = Color.Gray, fontSize = 12.sp)
                         }
                         Spacer(Modifier.width(8.dp))
                         Switch(
@@ -486,7 +496,7 @@ private fun PlayerSettingsSubScreen(
             }
 
             item {
-                SectionCard("Default Video Quality") {
+                SectionCard(stringResource(R.string.settings_default_quality)) {
                     qualities.forEach { (height, label) ->
                         Row(
                             modifier = Modifier
@@ -510,7 +520,7 @@ private fun PlayerSettingsSubScreen(
             }
 
             item {
-                SectionCard("Preferred Subtitle Language") {
+                SectionCard(stringResource(R.string.settings_subtitle_language)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -540,9 +550,9 @@ private fun PlayerSettingsSubScreen(
             }
 
             item {
-                SectionCard("Stream Load Timeout") {
+                SectionCard(stringResource(R.string.settings_stream_timeout)) {
                     Text(
-                        text = "Wait time per server before trying the next server (increase for slower internet or TV)",
+                        text = stringResource(R.string.settings_stream_timeout_desc),
                         color = Color.Gray,
                         fontSize = 12.sp
                     )
@@ -562,7 +572,7 @@ private fun PlayerSettingsSubScreen(
                                     .clickable { onSetStreamTimeoutSeconds(sec) }
                             ) {
                                 Text(
-                                    text = "${sec}s",
+                                    text = stringResource(R.string.settings_timeout_seconds, sec),
                                     color = Color.White,
                                     fontSize = 13.sp,
                                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
@@ -606,15 +616,17 @@ private fun ConnectDeviceSubScreen(
     var pinInput by remember { mutableStateOf("") }
     var selectedTv by remember(discoveredTvs) { mutableStateOf(discoveredTvs.firstOrNull()) }
     var scanError by remember { mutableStateOf<String?>(null) }
+    val invalidQrMessage = stringResource(R.string.settings_invalid_qr)
+    val scannerUnavailableMessage = stringResource(R.string.settings_qr_scanner_unavailable)
 
-    SubScreenScaffold(title = "Connect Device", onBack = onBack) {
+    SubScreenScaffold(title = stringResource(R.string.settings_section_connect_device), onBack = onBack) {
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             if (isTv) {
                 item {
-                    SectionCard("Pair Your Phone with This TV") {
+                    SectionCard(stringResource(R.string.settings_pair_phone_title)) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -625,7 +637,7 @@ private fun ConnectDeviceSubScreen(
                             if (qrBitmap != null) {
                                 Image(
                                     bitmap = qrBitmap.asImageBitmap(),
-                                    contentDescription = "Pairing QR Code",
+                                    contentDescription = stringResource(R.string.settings_pairing_qr_code),
                                     modifier = Modifier
                                         .size(140.dp)
                                         .clip(RoundedCornerShape(12.dp))
@@ -637,10 +649,10 @@ private fun ConnectDeviceSubScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Icon(Icons.Default.Tv, contentDescription = null, tint = MoviepireRed)
                                     Spacer(Modifier.width(8.dp))
-                                    Text(tvName ?: "Android TV", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                                    Text(tvName ?: stringResource(R.string.settings_android_tv), color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
                                 }
                                 Spacer(Modifier.height(8.dp))
-                                Text("6-Digit Pairing Code", color = Color.Gray, fontSize = 12.sp)
+                                Text(stringResource(R.string.settings_pairing_code_label), color = Color.Gray, fontSize = 12.sp)
                                 Text(
                                     text = tvPairingPin ?: "------",
                                     color = Color(0xFFFFD54F),
@@ -650,19 +662,23 @@ private fun ConnectDeviceSubScreen(
                                 )
                                 Spacer(Modifier.height(6.dp))
                                 Text(
-                                    text = "IP: ${tvIpAddress ?: "Detecting..."}:${TvRemoteServer.DEFAULT_PORT}",
+                                    text = stringResource(
+                                        R.string.settings_tv_ip,
+                                        tvIpAddress ?: stringResource(R.string.settings_detecting),
+                                        TvRemoteServer.DEFAULT_PORT
+                                    ),
                                     color = Color.LightGray,
                                     fontSize = 12.sp
                                 )
                                 Text(
-                                    text = "Connected Phones: $tvConnectedClients",
+                                    text = stringResource(R.string.settings_connected_phones, tvConnectedClients),
                                     color = if (tvConnectedClients > 0) Color(0xFF4CAF50) else Color.Gray,
                                     fontSize = 12.sp
                                 )
                                 if (tvConnectedClients > 0) {
                                     Spacer(Modifier.height(10.dp))
                                     OutlinedButton(onClick = onDisconnectAllPhones) {
-                                        Text("Disconnect Phones", color = MoviepireRed, fontSize = 12.sp)
+                                        Text(stringResource(R.string.settings_disconnect_phones), color = MoviepireRed, fontSize = 12.sp)
                                     }
                                 }
                             }
@@ -672,7 +688,7 @@ private fun ConnectDeviceSubScreen(
             } else {
                 item {
                     if (!pairedTvName.isNullOrBlank()) {
-                        SectionCard("Connected TV") {
+                        SectionCard(stringResource(R.string.settings_connected_tv)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
@@ -683,30 +699,30 @@ private fun ConnectDeviceSubScreen(
                                     Spacer(Modifier.width(12.dp))
                                     Column {
                                         Text(pairedTvName, color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold)
-                                        Text("Video loads on TV only", color = Color(0xFF4CAF50), fontSize = 12.sp)
+                                        Text(stringResource(R.string.settings_video_on_tv_only), color = Color(0xFF4CAF50), fontSize = 12.sp)
                                     }
                                 }
                                 OutlinedButton(onClick = onDisconnectTv) {
-                                    Text("Disconnect", color = MoviepireRed)
+                                    Text(stringResource(R.string.settings_disconnect), color = MoviepireRed)
                                 }
                             }
                         }
                     } else {
-                        SectionCard("Available TVs on Wi-Fi") {
+                        SectionCard(stringResource(R.string.settings_available_tvs)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text("Auto-Discovery (Same Wi-Fi)", color = Color.LightGray, fontSize = 13.sp)
+                                Text(stringResource(R.string.settings_auto_discovery), color = Color.LightGray, fontSize = 13.sp)
                                 IconButton(onClick = onRefreshTvs) {
-                                    Icon(Icons.Default.Refresh, contentDescription = "Scan", tint = Color.White)
+                                    Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.settings_scan), tint = Color.White)
                                 }
                             }
 
                             if (discoveredTvs.isEmpty()) {
                                 Text(
-                                    "Scanning for MixFlix TVs on your Wi-Fi... Make sure MixFlix is open on your TV.",
+                                    stringResource(R.string.settings_scanning_tvs),
                                     color = Color.Gray,
                                     fontSize = 12.sp
                                 )
@@ -751,25 +767,25 @@ private fun ConnectDeviceSubScreen(
                                                 pinInput = pin
                                                 onPairTv(host, port, pin)
                                             } else {
-                                                scanError = "Invalid MixFlix TV QR code"
+                                                scanError = invalidQrMessage
                                             }
                                         }
                                         .addOnFailureListener { err ->
-                                            scanError = err.localizedMessage ?: "QR scanner unavailable"
+                                            scanError = err.localizedMessage ?: scannerUnavailableMessage
                                         }
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Icon(Icons.Default.QrCodeScanner, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("Scan QR Code on TV", color = Color.White)
+                                Text(stringResource(R.string.settings_scan_qr_on_tv), color = Color.White)
                             }
                             if (!scanError.isNullOrBlank()) {
                                 Spacer(Modifier.height(6.dp))
                                 Text(scanError!!, color = MoviepireRed, fontSize = 12.sp)
                             }
                             Spacer(Modifier.height(12.dp))
-                            Text("Enter 6-Digit Pairing Code", color = Color.LightGray, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                            Text(stringResource(R.string.settings_enter_pairing_code), color = Color.LightGray, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
                             Spacer(Modifier.height(8.dp))
                             SixDigitPinInput(
                                 pin = pinInput,
@@ -799,7 +815,7 @@ private fun ConnectDeviceSubScreen(
                                 colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Connect & Pair TV", fontWeight = FontWeight.Bold)
+                                Text(stringResource(R.string.settings_connect_pair_tv), fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -820,15 +836,15 @@ private fun StorageSettingsSubScreen(
     val context = LocalContext.current
     var historyCleared by remember { mutableStateOf(false) }
 
-    SubScreenScaffold(title = "Storage", onBack = onBack) {
+    SubScreenScaffold(title = stringResource(R.string.settings_section_storage), onBack = onBack) {
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                SectionCard("App Cache") {
+                SectionCard(stringResource(R.string.settings_app_cache)) {
                     Text(
-                        text = "Cached images & subtitle files: ${Formatter.formatShortFileSize(context, cacheBytes)}",
+                        text = stringResource(R.string.settings_cached_files, Formatter.formatShortFileSize(context, cacheBytes)),
                         color = Color.LightGray,
                         fontSize = 14.sp
                     )
@@ -837,14 +853,14 @@ private fun StorageSettingsSubScreen(
                         onClick = onClearCache,
                         colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed)
                     ) {
-                        Text("Clear Cache")
+                        Text(stringResource(R.string.settings_clear_cache))
                     }
                 }
             }
             item {
-                SectionCard("Watch History") {
+                SectionCard(stringResource(R.string.settings_watch_history)) {
                     Text(
-                        text = if (historyCleared) "Watch history cleared." else "Remove all Continue Watching progress from this device.",
+                        text = if (historyCleared) stringResource(R.string.settings_watch_history_cleared) else stringResource(R.string.settings_watch_history_desc),
                         color = Color.LightGray,
                         fontSize = 14.sp
                     )
@@ -853,7 +869,7 @@ private fun StorageSettingsSubScreen(
                         onClearHistory()
                         historyCleared = true
                     }) {
-                        Text("Clear Watch History", color = Color.White)
+                        Text(stringResource(R.string.settings_clear_watch_history), color = Color.White)
                     }
                 }
             }
@@ -869,15 +885,15 @@ private fun UpdaterSubScreen(
 ) {
     val context = LocalContext.current
 
-    SubScreenScaffold(title = "Updater", onBack = onBack) {
+    SubScreenScaffold(title = stringResource(R.string.settings_section_updater), onBack = onBack) {
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             item {
-                SectionCard("MixFlix Updates") {
-                    Text("Installed Version: v${BuildConfig.VERSION_NAME}", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
-                    Text("Repository: ${MixFlixUpdater.GITHUB_REPO}", color = Color.Gray, fontSize = 12.sp)
+                SectionCard(stringResource(R.string.settings_updates_title)) {
+                    Text(stringResource(R.string.settings_installed_version, BuildConfig.VERSION_NAME), color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                    Text(stringResource(R.string.settings_repository, MixFlixUpdater.GITHUB_REPO), color = Color.Gray, fontSize = 12.sp)
                     Spacer(Modifier.height(14.dp))
 
                     when (updateState) {
@@ -888,26 +904,26 @@ private fun UpdaterSubScreen(
                             ) {
                                 Icon(Icons.Default.Refresh, contentDescription = null)
                                 Spacer(Modifier.width(6.dp))
-                                Text("Check for Updates")
+                                Text(stringResource(R.string.settings_check_for_updates))
                             }
                         }
                         UpdateCheckState.Checking -> {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 CircularProgressIndicator(color = MoviepireRed, modifier = Modifier.size(20.dp))
                                 Spacer(Modifier.width(10.dp))
-                                Text("Checking GitHub Releases...", color = Color.LightGray, fontSize = 14.sp)
+                                Text(stringResource(R.string.settings_checking_releases), color = Color.LightGray, fontSize = 14.sp)
                             }
                         }
                         is UpdateCheckState.UpToDate -> {
-                            Text("You are on the latest version (v${updateState.currentVersion}).", color = Color(0xFF4CAF50), fontSize = 14.sp)
+                            Text(stringResource(R.string.settings_up_to_date, updateState.currentVersion), color = Color(0xFF4CAF50), fontSize = 14.sp)
                             Spacer(Modifier.height(10.dp))
                             OutlinedButton(onClick = onCheckUpdates) {
-                                Text("Check Again", color = Color.White)
+                                Text(stringResource(R.string.settings_check_again), color = Color.White)
                             }
                         }
                         is UpdateCheckState.UpdateAvailable -> {
                             val rel = updateState.release
-                            Text("New Update Available: ${rel.tagName}", color = Color(0xFFFFD54F), fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.settings_update_available, rel.tagName), color = Color(0xFFFFD54F), fontSize = 16.sp, fontWeight = FontWeight.Bold)
                             if (rel.body.isNotBlank()) {
                                 Spacer(Modifier.height(6.dp))
                                 Text(rel.body.take(400), color = Color.LightGray, fontSize = 12.sp)
@@ -922,7 +938,7 @@ private fun UpdaterSubScreen(
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null)
                                 Spacer(Modifier.width(6.dp))
-                                Text("Download APK (${rel.tagName})")
+                                Text(stringResource(R.string.settings_download_apk, rel.tagName))
                             }
                         }
                         is UpdateCheckState.Error -> {
@@ -933,7 +949,7 @@ private fun UpdaterSubScreen(
                             )
                             Spacer(Modifier.height(10.dp))
                             OutlinedButton(onClick = onCheckUpdates) {
-                                Text("Retry", color = Color.White)
+                                Text(stringResource(R.string.error_retry), color = Color.White)
                             }
                         }
                     }
@@ -947,7 +963,7 @@ private fun UpdaterSubScreen(
 @Composable
 private fun AboutSubScreen(onBack: () -> Unit) {
     val context = LocalContext.current
-    SubScreenScaffold(title = "About", onBack = onBack) {
+    SubScreenScaffold(title = stringResource(R.string.settings_section_about), onBack = onBack) {
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
@@ -957,22 +973,22 @@ private fun AboutSubScreen(onBack: () -> Unit) {
                     items = listOf(
                         Material3SettingsItem(
                             icon = Icons.Default.Tv,
-                            title = "MixFlix",
-                            description = "Version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})"
+                            title = stringResource(R.string.settings_about_app_name),
+                            description = stringResource(R.string.settings_about_version, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE)
                         ),
                         Material3SettingsItem(
                             icon = Icons.Default.Person,
-                            title = "Developer",
-                            description = "Gayan Chinthaka • Pokerlanka"
+                            title = stringResource(R.string.settings_about_developer),
+                            description = stringResource(R.string.settings_about_developer_name)
                         ),
                         Material3SettingsItem(
                             icon = Icons.Default.Info,
-                            title = "Package Name",
+                            title = stringResource(R.string.settings_about_package_name),
                             description = BuildConfig.APPLICATION_ID
                         ),
                         Material3SettingsItem(
                             icon = Icons.Default.Code,
-                            title = "GitHub Repository",
+                            title = stringResource(R.string.settings_about_github_repo),
                             description = MixFlixUpdater.GITHUB_REPO_URL,
                             onClick = {
                                 context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(MixFlixUpdater.GITHUB_REPO_URL)))

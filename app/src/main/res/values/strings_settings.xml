@@ -1,0 +1,107 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Settings: shared labels -->
+    <string name="settings_back">Back</string>
+    <string name="settings_quality_auto">Auto (Best)</string>
+    <string name="settings_quality_value">%1$dp</string>
+    <string name="settings_subtitle_off">Off</string>
+    <string name="settings_subtitle_english">English</string>
+    <string name="settings_subtitle_sinhala">සිංහල</string>
+    <string name="settings_subtitle_sinhala_long">සිංහල (Sinhala)</string>
+
+    <!-- Settings: main menu -->
+    <string name="settings_title">Settings</string>
+    <string name="settings_group_content_playback">Content &amp; Playback</string>
+    <string name="settings_group_devices_data">Devices &amp; Data</string>
+    <string name="settings_group_app_updates">App &amp; Updates</string>
+    <string name="settings_section_stream_source">Stream Source</string>
+    <string name="settings_section_player">Player</string>
+    <string name="settings_section_connect_device">Connect Device</string>
+    <string name="settings_section_storage">Storage</string>
+    <string name="settings_section_updater">Updater</string>
+    <string name="settings_section_about">About</string>
+    <string name="settings_player_summary">Quality: %1$s • Subtitles: %2$s</string>
+    <plurals name="settings_phones_connected">
+        <item quantity="one">%1$d phone(s) connected</item>
+        <item quantity="other">%1$d phone(s) connected</item>
+    </plurals>
+    <string name="settings_pair_phone_desc">Pair with phone via 6-digit PIN or QR</string>
+    <string name="settings_connected_to">Connected to %1$s</string>
+    <string name="settings_pair_android_tv">Pair with Android TV</string>
+    <string name="settings_cache_summary">Cache: %1$s</string>
+    <string name="settings_current_version">Current version: v%1$s</string>
+    <string name="settings_about_summary">MixFlix • %1$s</string>
+
+    <!-- Settings: stream source -->
+    <string name="settings_select_primary_source">Select Primary Source</string>
+    <string name="settings_add_custom_site">Add Custom Site URL</string>
+    <string name="settings_site_name_hint">Site Name (optional)</string>
+    <string name="settings_save_custom_url">Save Custom URL</string>
+    <string name="settings_saved_custom_sites">Saved Custom Sites</string>
+    <string name="settings_delete">Delete</string>
+
+    <!-- Settings: player -->
+    <string name="settings_quality_1080">1080p Full HD</string>
+    <string name="settings_quality_720">720p HD</string>
+    <string name="settings_quality_480">480p SD</string>
+    <string name="settings_pip_title">Picture-in-Picture (PiP)</string>
+    <string name="settings_pip_enable">Enable PiP Mode</string>
+    <string name="settings_pip_desc">Minimize video into a floating window when leaving the app</string>
+    <string name="settings_default_quality">Default Video Quality</string>
+    <string name="settings_subtitle_language">Preferred Subtitle Language</string>
+    <string name="settings_stream_timeout">Stream Load Timeout</string>
+    <string name="settings_stream_timeout_desc">Wait time per server before trying the next server (increase for slower internet or TV)</string>
+    <string name="settings_timeout_seconds">%1$ds</string>
+
+    <!-- Settings: connect device (TV side) -->
+    <string name="settings_pair_phone_title">Pair Your Phone with This TV</string>
+    <string name="settings_pairing_qr_code">Pairing QR Code</string>
+    <string name="settings_android_tv">Android TV</string>
+    <string name="settings_pairing_code_label">6-Digit Pairing Code</string>
+    <string name="settings_tv_ip">IP: %1$s:%2$d</string>
+    <string name="settings_detecting">Detecting...</string>
+    <string name="settings_connected_phones">Connected Phones: %1$d</string>
+    <string name="settings_disconnect_phones">Disconnect Phones</string>
+
+    <!-- Settings: connect device (phone side) -->
+    <string name="settings_connected_tv">Connected TV</string>
+    <string name="settings_video_on_tv_only">Video loads on TV only</string>
+    <string name="settings_disconnect">Disconnect</string>
+    <string name="settings_available_tvs">Available TVs on Wi-Fi</string>
+    <string name="settings_auto_discovery">Auto-Discovery (Same Wi-Fi)</string>
+    <string name="settings_scan">Scan</string>
+    <string name="settings_scanning_tvs">Scanning for MixFlix TVs on your Wi-Fi... Make sure MixFlix is open on your TV.</string>
+    <string name="settings_invalid_qr">Invalid MixFlix TV QR code</string>
+    <string name="settings_qr_scanner_unavailable">QR scanner unavailable</string>
+    <string name="settings_scan_qr_on_tv">Scan QR Code on TV</string>
+    <string name="settings_enter_pairing_code">Enter 6-Digit Pairing Code</string>
+    <string name="settings_connect_pair_tv">Connect &amp; Pair TV</string>
+
+    <!-- Settings: storage -->
+    <string name="settings_app_cache">App Cache</string>
+    <string name="settings_cached_files">Cached images &amp; subtitle files: %1$s</string>
+    <string name="settings_clear_cache">Clear Cache</string>
+    <string name="settings_watch_history">Watch History</string>
+    <string name="settings_watch_history_cleared">Watch history cleared.</string>
+    <string name="settings_watch_history_desc">Remove all Continue Watching progress from this device.</string>
+    <string name="settings_clear_watch_history">Clear Watch History</string>
+
+    <!-- Settings: updater -->
+    <string name="settings_updates_title">MixFlix Updates</string>
+    <string name="settings_installed_version">Installed Version: v%1$s</string>
+    <string name="settings_repository">Repository: %1$s</string>
+    <string name="settings_check_for_updates">Check for Updates</string>
+    <string name="settings_checking_releases">Checking GitHub Releases...</string>
+    <string name="settings_up_to_date">You are on the latest version (v%1$s).</string>
+    <string name="settings_check_again">Check Again</string>
+    <string name="settings_update_available">New Update Available: %1$s</string>
+    <string name="settings_download_apk">Download APK (%1$s)</string>
+
+    <!-- Settings: about -->
+    <string name="settings_about_app_name" translatable="false">MixFlix</string>
+    <string name="settings_about_version">Version %1$s (%2$d)</string>
+    <string name="settings_about_developer">Developer</string>
+    <string name="settings_about_developer_name" translatable="false">Gayan Chinthaka • Pokerlanka</string>
+    <string name="settings_about_package_name">Package Name</string>
+    <string name="settings_about_github_repo">GitHub Repository</string>
+</resources>
