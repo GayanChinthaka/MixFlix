@@ -67,17 +67,11 @@ object MixFlixUpdater {
                 val publishedAt = json.optString("published_at", "").take(10)
                 val htmlUrl = json.optString("html_url", GITHUB_RELEASES_URL)
                 val assets = json.optJSONArray("assets")
-                var apkUrl: String? = null
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val asset = assets.optJSONObject(i) ?: continue
-                        val dl = asset.optString("browser_download_url", "")
-                        if (dl.endsWith(".apk", ignoreCase = true)) {
-                            apkUrl = dl
-                            break
-                        }
-                    }
+                val files = (0 until (assets?.length() ?: 0)).mapNotNull { i ->
+                    val asset = assets?.optJSONObject(i) ?: return@mapNotNull null
+                    asset.optString("name", "") to asset.optString("browser_download_url", "")
                 }
+                val apkUrl = pickReleaseApk(files)
                 val release = ReleaseInfo(
                     tagName = tag,
                     name = name,
@@ -96,6 +90,20 @@ object MixFlixUpdater {
             AppLog.w("Update check failed", err)
             UpdateCheckState.Error(ErrorMessages.from(err))
         }
+    }
+
+    /**
+     * The APK to download from a release's files (name to download address). GitHub lists
+     * files by name, so "-debug.apk" comes before "-release.apk": take the release build,
+     * and never a debug one, which is signed with another key and will not install over the
+     * app. Null sends the viewer to the release page instead.
+     */
+    internal fun pickReleaseApk(files: List<Pair<String, String>>): String? {
+        val apks = files.filter { (name, url) ->
+            name.endsWith(".apk", ignoreCase = true) && url.isNotBlank() &&
+                !name.contains("debug", ignoreCase = true)
+        }
+        return (apks.firstOrNull { (name, _) -> name.contains("release", ignoreCase = true) } ?: apks.firstOrNull())?.second
     }
 
     private fun isNewerVersion(remoteTag: String, current: String): Boolean {

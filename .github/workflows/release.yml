@@ -77,40 +77,46 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # Without the release key, Gradle signs with a throwaway debug key, and Android
+      # refuses that APK as an update to the installed app. Stop instead of publishing it.
       - name: Setup Keystore
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            mkdir -p app/keystore
-            echo "$KEYSTORE_BASE64" | base64 -d > app/keystore/release.keystore
-            echo "Custom release keystore decoded successfully."
-          fi
+          for name in KEYSTORE_BASE64 STORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Secret $name is not set, so the release APK cannot be signed with the release key."
+              exit 1
+            fi
+          done
+          mkdir -p app/keystore
+          echo "$KEYSTORE_BASE64" | base64 -d > app/keystore/release.keystore
+          echo "Release keystore decoded."
 
-      - name: Build Release & Debug APKs
+      # Only the release APK: the updater installs it, and a debug APK will not install over it.
+      - name: Build Release APK
         env:
           TMDB_API_KEY: ${{ secrets.TMDB_API_KEY }}
           STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          ./gradlew :app:assembleRelease :app:assembleDebug --no-daemon
+          ./gradlew :app:assembleRelease --no-daemon
 
       - name: Prepare Release Artifacts
         run: |
           VERSION="${{ needs.check-version.outputs.version_name }}"
+          APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$APK" ]; then
+            echo "::error::$APK was not built."
+            exit 1
+          fi
           mkdir -p release-apks
-
-          find app/build/outputs/apk -type f -name "*.apk" | while read -r apk_path; do
-            filename=$(basename "$apk_path")
-            if [[ "$filename" == *"release"* ]]; then
-              new_name="MixFlix-v${VERSION}-release.apk"
-            else
-              new_name="MixFlix-v${VERSION}-debug.apk"
-            fi
-            cp "$apk_path" "release-apks/$new_name"
-            echo "Copied $apk_path -> release-apks/$new_name"
-          done
+          cp "$APK" "release-apks/MixFlix-v${VERSION}-release.apk"
+          echo "Copied $APK -> release-apks/MixFlix-v${VERSION}-release.apk"
 
           cd release-apks
           sha256sum *.apk > "checksums-sha256.txt"
