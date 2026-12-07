@@ -1,244 +1,167 @@
 package com.pokerlanka.mixflix.core.network
 
 import com.pokerlanka.mixflix.core.model.MediaItem
+import com.pokerlanka.mixflix.core.model.MediaPage
 import com.pokerlanka.mixflix.core.model.MediaType
-import com.pokerlanka.mixflix.core.model.SearchCategory
 import com.pokerlanka.mixflix.core.model.SearchFilters
+import com.pokerlanka.mixflix.core.model.SearchProvider
 import com.pokerlanka.mixflix.core.model.SearchSort
-import com.pokerlanka.mixflix.core.model.SearchType
-import kotlinx.coroutines.Dispatchers
+import com.pokerlanka.mixflix.core.model.YTS_COUNTRIES
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.Call
+import okhttp3.Callback
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody
+import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
 
 /**
- * Fetches catalog, search, and filter-browse results directly from en.yts.lu when
- * Stream Source is set to YTS, and resolves YTS page URLs to TMDB IDs on demand.
+ * Fetches catalogue, search and filter-browse results directly from en.yts.lu when the
+ * stream source is YTS, and resolves YTS page URLs to TMDB ids on demand.
+ *
+ * Network and HTTP errors are thrown, so screens can show what went wrong and offer a retry.
  */
 class YtsRepository {
 
     private val tmdbIdCache = ConcurrentHashMap<String, Int>()
 
-    suspend fun getTrendingMovies(): List<MediaItem> = withContext(Dispatchers.IO) {
-        fetchCards("$BASE_URL/trending/movies")
-    }
+    suspend fun getTrendingMovies(): List<MediaItem> = fetchList("$BASE_URL/trending/movies").items
 
-    suspend fun getPopularMovies(): List<MediaItem> = withContext(Dispatchers.IO) {
-        fetchCards("$BASE_URL/movies?order_by=downloads")
-    }
+    suspend fun getPopularMovies(): List<MediaItem> = fetchList("$BASE_URL/movies?order_by=downloads").items
 
-    suspend fun getTopRatedMovies(): List<MediaItem> = withContext(Dispatchers.IO) {
-        fetchCards("$BASE_URL/movies?order_by=rating")
-    }
+    suspend fun getTopRatedMovies(): List<MediaItem> = fetchList("$BASE_URL/movies?order_by=rating").items
 
-    suspend fun getTrendingTv(): List<MediaItem> = withContext(Dispatchers.IO) {
-        fetchCards("$BASE_URL/series?order_by=latest")
-    }
+    suspend fun getTrendingTv(): List<MediaItem> = fetchList("$BASE_URL/series?order_by=latest").items
 
-    suspend fun getPopularTv(): List<MediaItem> = withContext(Dispatchers.IO) {
-        fetchCards("$BASE_URL/series?order_by=downloads")
-    }
-
-    suspend fun search(query: String, filters: SearchFilters, page: Int = 1): List<MediaItem> =
-        withContext(Dispatchers.IO) {
-            if (query.isBlank()) return@withContext emptyList()
-            val q = query.trim()
-            val hasFilter = filters.category != null || filters.year != null ||
-                filters.minRating > 0 || !filters.country.isNullOrBlank()
-            if (hasFilter) {
-                return@withContext discover(filters, page, keyword = q)
-            }
-            if (page > 1) return@withContext emptyList()
-            val url = "$BASE_URL/search".toHttpUrl().newBuilder()
-                .addQueryParameter("q", q)
-                .build()
-                .toString()
-            fetchCards(url)
-                .filter { item ->
-                    when (filters.type) {
-                        SearchType.ALL -> true
-                        SearchType.MOVIE -> item.mediaType == MediaType.MOVIE
-                        SearchType.TV -> item.mediaType == MediaType.TV
-                    }
-                }
-                .sortedBy { item ->
-                    val t = item.title.lowercase()
-                    val ql = q.lowercase()
-                    when {
-                        t == ql -> 0
-                        t.startsWith(ql) -> 1
-                        t.contains(ql) -> 2
-                        else -> 3
-                    }
-                }
-        }
-
-    suspend fun discover(filters: SearchFilters, page: Int = 1, keyword: String? = null): List<MediaItem> =
-        withContext(Dispatchers.IO) {
-            coroutineScope {
-                val paths = when (filters.type) {
-                    SearchType.MOVIE -> listOf("movies")
-                    SearchType.TV -> listOf("series")
-                    SearchType.ALL -> listOf("movies", "series")
-                }
-                val lists = paths.map { path ->
-                    async { fetchCards(buildBrowseUrl(path, filters, page, keyword)) }
-                }.awaitAll()
-                val combined = interleave(lists).distinctBy { "${it.mediaType}_${it.id}" }
-                if (!keyword.isNullOrBlank()) {
-                    val ql = keyword.lowercase()
-                    combined.sortedBy { item ->
-                        val t = item.title.lowercase()
-                        when {
-                            t == ql -> 0
-                            t.startsWith(ql) -> 1
-                            t.contains(ql) -> 2
-                            else -> 3
-                        }
-                    }
-                } else {
-                    combined
-                }
-            }
-        }
+    suspend fun getPopularTv(): List<MediaItem> = fetchList("$BASE_URL/series?order_by=downloads").items
 
     /**
-     * Extracts the TMDB ID embedded in a YTS movie/series page (e.g. from lightserv/embed URLs).
+     * Text search. With list filters or a sort chosen, it searches the paged movie and series
+     * lists by keyword, so every filter applies; otherwise it uses the site's own search,
+     * which answers in a single page.
      */
-    suspend fun resolveTmdbId(ytsUrl: String): Int? = withContext(Dispatchers.IO) {
-        tmdbIdCache[ytsUrl]?.let { return@withContext it }
-        val html = fetchHtml(ytsUrl) ?: return@withContext null
-        val match = TMDB_ID_REGEX.find(html) ?: return@withContext null
-        val id = match.groupValues.drop(1).firstOrNull { it.isNotBlank() }?.toIntOrNull()
-        if (id != null && id > 0) {
-            tmdbIdCache[ytsUrl] = id
-        }
-        id
+    suspend fun search(query: String, filters: SearchFilters, page: Int = 1): MediaPage {
+        val q = query.trim()
+        if (q.isEmpty()) return MediaPage.EMPTY
+        if (usesListSearch(filters)) return discover(filters, page, keyword = q)
+        if (page > 1) return MediaPage.EMPTY
+        val url = "$BASE_URL/search".toHttpUrl().newBuilder()
+            .addQueryParameter("q", q)
+            .build()
+            .toString()
+        val types = filters.mediaTypes(SearchProvider.YTS)
+        val items = fetchList(url).items.filter { it.mediaType in types }
+        return MediaPage(sortByMatch(items, q), hasMore = false)
     }
 
-    private fun buildBrowseUrl(path: String, filters: SearchFilters, page: Int, keyword: String? = null): String {
+    /** Browse the movie and series lists by [filters], optionally narrowed by [keyword]. */
+    suspend fun discover(filters: SearchFilters, page: Int = 1, keyword: String? = null): MediaPage = coroutineScope {
+        // Types the chosen genre does not exist for are skipped: YTS would answer with its home page.
+        val pages = filters.mediaTypes(SearchProvider.YTS).map { type ->
+            async { fetchList(buildBrowseUrl(type, filters, page, keyword)) }
+        }.awaitAll()
+        val items = interleave(pages.map { it.items }).distinctBy { "${it.mediaType}_${it.id}" }
+        MediaPage(
+            items = if (!keyword.isNullOrBlank() && filters.sort == SearchSort.POPULAR) sortByMatch(items, keyword) else items,
+            hasMore = pages.any { it.hasNext }
+        )
+    }
+
+    /**
+     * Reads the TMDB id that a YTS movie or series page embeds in its player links. The id
+     * comes early in the page, so reading stops there instead of downloading all of it.
+     */
+    suspend fun resolveTmdbId(ytsUrl: String): Int? {
+        tmdbIdCache[ytsUrl]?.let { return it }
+        val id = fetch(ytsUrl, ::findTmdbId)
+        if (id != null && id > 0) tmdbIdCache[ytsUrl] = id
+        return id
+    }
+
+    private fun findTmdbId(body: ResponseBody): Int? {
+        val source = body.source()
+        var line = source.readUtf8Line()
+        while (line != null) {
+            TMDB_ID_REGEX.find(line)?.let { match ->
+                return match.groupValues.drop(1).firstOrNull { it.isNotBlank() }?.toIntOrNull()
+            }
+            line = source.readUtf8Line()
+        }
+        return null
+    }
+
+    private fun buildBrowseUrl(type: MediaType, filters: SearchFilters, page: Int, keyword: String?): String {
+        val path = if (type == MediaType.TV) "series" else "movies"
         val builder = "$BASE_URL/$path".toHttpUrl().newBuilder()
-            .addQueryParameter("page", page.toString())
-
-        if (!keyword.isNullOrBlank()) {
-            builder.addQueryParameter("keyword", keyword)
-        }
-        filters.category?.let { cat ->
-            builder.addQueryParameter("genre", cat.toYtsGenre(isSeries = path == "series"))
-        }
-        val (fromYear, toYear) = filters.year?.bounds() ?: (null to null)
-        if (fromYear != null) builder.addQueryParameter("year", fromYear.toString())
-        if (toYear != null) builder.addQueryParameter("year_to", toYear.toString())
-        if (filters.minRating > 0) builder.addQueryParameter("rating", filters.minRating.toString())
-        if (!filters.country.isNullOrBlank()) builder.addQueryParameter("country", filters.country)
-
+        // The site redirects page=1 to the same URL without it.
+        if (page > 1) builder.addQueryParameter("page", page.toString())
+        if (!keyword.isNullOrBlank()) builder.addQueryParameter("keyword", keyword)
+        filters.category?.ytsGenre(type)?.let { builder.addQueryParameter("genre", it) }
+        filters.year?.let { builder.addQueryParameter("year", it.ytsValue()) }
+        if (filters.minRating >= YTS_MIN_RATING) builder.addQueryParameter("rating", filters.minRating.toString())
+        filters.country?.let { YTS_COUNTRIES[it] }?.let { builder.addQueryParameter("country", it) }
+        if (type == MediaType.TV) filters.network?.ytsName?.let { builder.addQueryParameter("network", it) }
         val orderBy = when (filters.sort) {
-            SearchSort.POPULAR -> "downloads"
+            SearchSort.POPULAR, SearchSort.MOST_VOTED -> "downloads"
             SearchSort.LATEST -> "latest"
             SearchSort.OLDEST -> "oldest"
             SearchSort.RATING -> "rating"
-            SearchSort.MOST_VOTED -> "downloads"
             SearchSort.ALPHABETICAL -> "alphabetical"
         }
         builder.addQueryParameter("order_by", orderBy)
         return builder.build().toString()
     }
 
-    private fun fetchCards(url: String): List<MediaItem> {
-        val html = fetchHtml(url) ?: return emptyList()
-        return CARD_REGEX.findAll(html).mapNotNull { m ->
-            val ytsId = m.groupValues[1].toIntOrNull() ?: return@mapNotNull null
-            val kind = m.groupValues[2]
-            val href = m.groupValues[3]
-            val rawTitle = decodeHtml(m.groupValues[4])
-            val imgSrc = m.groupValues[5]
-            val fallbackSrc = m.groupValues[6]
+    private suspend fun fetchList(url: String): YtsHtmlParser.ListPage =
+        fetch(url) { YtsHtmlParser.parseListPage(it.string(), BASE_URL) }
 
-            val mediaType = if (kind == "series") MediaType.TV else MediaType.MOVIE
-            val cleaned = rawTitle
-                .replace(Regex("\\s*·\\s*(Movie|Series)\\s*$"), "")
-                .trim()
-            val yearMatch = YEAR_IN_TITLE_REGEX.find(cleaned)
-            val year = yearMatch?.groupValues?.get(1).orEmpty()
-            val title = if (yearMatch != null) cleaned.removeRange(yearMatch.range).trim() else cleaned
-
-            val poster = when {
-                imgSrc.startsWith("http") -> imgSrc
-                fallbackSrc.startsWith("http") -> fallbackSrc
-                fallbackSrc.startsWith("/") -> "$BASE_URL$fallbackSrc"
-                else -> null
+    /**
+     * Runs one request and reads its body with [read] on OkHttp's thread. Cancelling the
+     * coroutine cancels the request, so a search the viewer typed past stops downloading.
+     */
+    private suspend fun <T> fetch(url: String, read: (ResponseBody) -> T): T = suspendCancellableCoroutine { cont ->
+        val call = NetworkModule.okHttpClient.newCall(
+            Request.Builder().url(url).header("User-Agent", USER_AGENT).build()
+        )
+        cont.invokeOnCancellation { call.cancel() }
+        call.enqueue(object : Callback {
+            override fun onFailure(call: Call, e: IOException) {
+                cont.resumeWith(Result.failure(e))
             }
 
-            MediaItem(
-                id = -ytsId,
-                title = title.ifBlank { cleaned },
-                overview = "",
-                posterUrl = poster,
-                backdropUrl = null,
-                releaseYear = year,
-                rating = 0.0,
-                mediaType = mediaType,
-                ytsUrl = href
-            )
-        }.distinctBy { "${it.mediaType}_${it.id}" }.toList()
+            override fun onResponse(call: Call, response: Response) {
+                val result = runCatching {
+                    response.use {
+                        if (!it.isSuccessful) throw HttpStatusException(it.code, url)
+                        read(it.body ?: throw IOException("Empty answer from $url"))
+                    }
+                }
+                cont.resumeWith(result)
+            }
+        })
     }
 
-    private fun fetchHtml(url: String): String? = runCatching {
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", USER_AGENT)
-            .build()
-        NetworkModule.okHttpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return@use null
-            resp.body?.string()
+    private fun sortByMatch(items: List<MediaItem>, query: String): List<MediaItem> {
+        val q = query.trim().lowercase()
+        return items.sortedBy { item ->
+            val t = item.title.lowercase()
+            when {
+                t == q -> 0
+                t.startsWith(q) -> 1
+                t.contains(q) -> 2
+                else -> 3
+            }
         }
-    }.getOrNull()
-
-    private fun SearchCategory.toYtsGenre(isSeries: Boolean): String = when (this) {
-        SearchCategory.ACTION -> "Action"
-        SearchCategory.ADVENTURE -> "Adventure"
-        SearchCategory.ANIMATION -> "Animation"
-        SearchCategory.BIOGRAPHY -> "Biography"
-        SearchCategory.COMEDY -> "Comedy"
-        SearchCategory.CRIME -> "Crime"
-        SearchCategory.DOCUMENTARY -> "Documentary"
-        SearchCategory.DRAMA -> "Drama"
-        SearchCategory.EVENTS -> "Events"
-        SearchCategory.FAMILY -> "Family"
-        SearchCategory.FANTASY -> "Fantasy"
-        SearchCategory.FILM_NOIR -> "Film-Noir"
-        SearchCategory.GAME_SHOW -> "Game-Show"
-        SearchCategory.HISTORY -> "History"
-        SearchCategory.HORROR -> "Horror"
-        SearchCategory.KIDS -> "Kids"
-        SearchCategory.MUSIC -> "Music"
-        SearchCategory.MUSICAL -> "Musical"
-        SearchCategory.MYSTERY -> "Mystery"
-        SearchCategory.NEWS -> "News"
-        SearchCategory.POLITICS -> "Politics"
-        SearchCategory.REALITY -> "Reality"
-        SearchCategory.ROMANCE -> "Romance"
-        SearchCategory.SCIENCE_FICTION -> "Sci-Fi"
-        SearchCategory.SHORT -> "Short"
-        SearchCategory.SOAP -> "Soap"
-        SearchCategory.SPORT -> if (isSeries) "Sports" else "Sport"
-        SearchCategory.SPORTS_EVENTS -> "Sports & Events"
-        SearchCategory.TALK -> "Talk"
-        SearchCategory.THRILLER -> "Thriller"
-        SearchCategory.TV_MOVIE -> "TV Movie"
-        SearchCategory.WAR -> "War"
-        SearchCategory.WESTERN -> "Western"
-        SearchCategory.XXX -> "XXX"
-        SearchCategory.ADULT_RATED -> "18+"
     }
 
     private fun interleave(lists: List<List<MediaItem>>): List<MediaItem> {
         if (lists.size <= 1) return lists.firstOrNull().orEmpty()
-        val maxLen = lists.maxOfOrNull { it.size } ?: 0
+        val maxLen = lists.maxOf { it.size }
         return buildList {
             for (i in 0 until maxLen) {
                 for (list in lists) {
@@ -248,25 +171,23 @@ class YtsRepository {
         }
     }
 
-    private fun decodeHtml(s: String): String = s
-        .replace("&amp;", "&")
-        .replace("&#039;", "'")
-        .replace("&apos;", "'")
-        .replace("&quot;", "\"")
-        .replace("&lt;", "<")
-        .replace("&gt;", ">")
-
     companion object {
         private const val BASE_URL = "https://en.yts.lu"
         private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36"
 
-        private val YEAR_IN_TITLE_REGEX = Regex("\\s*\\((\\d{4})\\)\\s*$")
+        /** The site's rating filter starts at 5; lower choices would be ignored. */
+        private const val YTS_MIN_RATING = 5
+
         private val TMDB_ID_REGEX = Regex(
             """lightserv\\?/(?:movie|tv)\\?/(\d+)|embed\\?/(?:movie|tv)\\?/(\d+)|vidfast\.pro\\?/(?:movie|tv)\\?/(\d+)"""
         )
-        private val CARD_REGEX = Regex(
-            """data-id="(\d+)"\s+data-kind="(movies|series)"[^>]*>\s*<a\s+href="(https://en\.yts\.lu/[^"]+)"[^>]*title="([^"]+)"[\s\S]{0,600}?<img\s+src="([^"]*)"(?:\s+data-fb="([^"]*)")?""",
-            RegexOption.IGNORE_CASE
-        )
+
+        /**
+         * True when a text search with these filters must use the paged lists. Plain text with
+         * at most a type uses the site's own search, which the app merges with TMDB results.
+         */
+        fun usesListSearch(filters: SearchFilters): Boolean =
+            filters.category != null || filters.year != null || filters.minRating > 0 ||
+                filters.country != null || filters.network != null || filters.sort != SearchSort.POPULAR
     }
 }

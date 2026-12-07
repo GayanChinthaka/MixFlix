@@ -36,7 +36,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.lazy.grid.LazyGridState
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
+import androidx.compose.material3.TextButton
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.LaunchedEffect
@@ -47,6 +50,7 @@ import androidx.compose.ui.text.input.ImeAction
 import com.pokerlanka.mixflix.core.model.MediaItem
 import com.pokerlanka.mixflix.core.model.MediaType
 import com.pokerlanka.mixflix.core.model.SearchFilters
+import com.pokerlanka.mixflix.core.model.SearchProvider
 import com.pokerlanka.mixflix.ui.components.MediaPosterCard
 import com.pokerlanka.mixflix.ui.components.SearchFilterBar
 import com.pokerlanka.mixflix.ui.theme.DarkBackground
@@ -59,17 +63,21 @@ fun SearchScreen(
     results: List<MediaItem>,
     isSearching: Boolean,
     isLoadingMore: Boolean = false,
+    loadMoreFailed: Boolean = false,
     isTv: Boolean,
     @StringRes errorRes: Int? = null,
     filters: SearchFilters = SearchFilters(),
+    provider: SearchProvider = SearchProvider.TMDB,
+    /** Owned by the caller, so the scroll position survives opening a title and coming back. */
+    gridState: LazyGridState = rememberLazyGridState(),
     onFiltersChange: (SearchFilters) -> Unit = {},
     onQueryChange: (String) -> Unit,
     onRetry: () -> Unit = {},
     onLoadMore: () -> Unit = {},
+    onRetryLoadMore: () -> Unit = {},
     onMediaClick: (Int, MediaType) -> Unit
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
-    val gridState = rememberLazyGridState()
     // Scrolling the results means the viewer is done typing.
     LaunchedEffect(gridState.isScrollInProgress) {
         if (gridState.isScrollInProgress) keyboard?.hide()
@@ -118,8 +126,8 @@ fun SearchScreen(
         )
 
         Spacer(Modifier.height(8.dp))
-        SearchFilterBar(filters = filters, onChange = onFiltersChange, modifier = Modifier.fillMaxWidth())
-        if (query.isNotBlank() && filters.hasBrowseOnlyFilters) {
+        SearchFilterBar(filters = filters, provider = provider, onChange = onFiltersChange, modifier = Modifier.fillMaxWidth())
+        if (query.isNotBlank() && filters.hasBrowseOnlyFilters(provider)) {
             Text(
                 stringResource(R.string.search_browse_only_note),
                 color = Color(0xFFFFD54F),
@@ -192,6 +200,21 @@ fun SearchScreen(
                                 contentAlignment = Alignment.Center
                             ) {
                                 CircularProgressIndicator(color = MoviepireRed)
+                            }
+                        }
+                    } else if (loadMoreFailed) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(stringResource(R.string.search_load_more_failed), color = Color.Gray, fontSize = 14.sp)
+                                TextButton(onClick = onRetryLoadMore) {
+                                    Text(stringResource(R.string.error_retry), color = MoviepireRed)
+                                }
                             }
                         }
                     }

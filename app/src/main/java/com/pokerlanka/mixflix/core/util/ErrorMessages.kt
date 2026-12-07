@@ -3,6 +3,7 @@ package com.pokerlanka.mixflix.core.util
 import androidx.annotation.StringRes
 import androidx.media3.common.PlaybackException
 import com.pokerlanka.mixflix.R
+import com.pokerlanka.mixflix.core.network.HttpStatusException
 import retrofit2.HttpException
 import java.io.InterruptedIOException
 import java.net.ConnectException
@@ -22,6 +23,7 @@ object ErrorMessages {
         is InterruptedIOException -> R.string.error_timeout // includes SocketTimeoutException
         is SSLException -> R.string.error_secure_connection
         is HttpException -> fromHttpStatus(error.code())
+        is HttpStatusException -> fromHttpStatus(error.code)
         else -> R.string.error_generic
     }
 

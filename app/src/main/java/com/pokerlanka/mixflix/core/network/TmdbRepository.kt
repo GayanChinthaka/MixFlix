@@ -5,6 +5,7 @@ import com.pokerlanka.mixflix.core.adblock.AdBlockEngine
 import com.pokerlanka.mixflix.core.model.Episode
 import com.pokerlanka.mixflix.core.model.MediaDetails
 import com.pokerlanka.mixflix.core.model.MediaItem
+import com.pokerlanka.mixflix.core.model.MediaPage
 import com.pokerlanka.mixflix.core.model.MediaType
 import com.pokerlanka.mixflix.core.model.SeasonSummary
 import com.pokerlanka.mixflix.core.util.AppLog
@@ -106,7 +107,8 @@ data class TmdbExternalIdsDto(
 )
 
 data class TmdbListResponse(
-    val results: List<TmdbMediaDto> = emptyList()
+    val results: List<TmdbMediaDto> = emptyList(),
+    @SerializedName("total_pages") val totalPages: Int = 1
 )
 
 data class TmdbMediaDto(
@@ -264,24 +266,25 @@ class TmdbRepository(
 
     /**
      * Text search narrowed by [filters]. TMDB cannot filter a text search, so with filters
-     * on, more pages are read and filtered here, so enough results are left.
+     * on, each [page] reads several TMDB pages and filters them here, so enough results are left.
      */
-    suspend fun search(query: String, filters: SearchFilters = SearchFilters(), page: Int = 1): List<MediaItem> {
-        if (query.isBlank()) return emptyList()
-        val results = if (page == 1 && filters.isActive) {
-            coroutineScope {
-                (1..SEARCH_PAGES_WITH_FILTERS).map { p ->
-                    async {
-                        if (p == 1) api.searchMulti(query.trim(), page = p).results
-                        else suspendRunCatching { api.searchMulti(query.trim(), page = p).results }.getOrDefault(emptyList())
-                    }
-                }.awaitAll().flatten()
-            }
-        } else {
-            val apiPage = if (filters.isActive) SEARCH_PAGES_WITH_FILTERS + page - 1 else page
-            api.searchMulti(query.trim(), page = apiPage).results
+    suspend fun search(query: String, filters: SearchFilters = SearchFilters(), page: Int = 1): MediaPage {
+        if (query.isBlank()) return MediaPage.EMPTY
+        val q = query.trim()
+        val pagesPerLoad = if (filters.isActive) SEARCH_PAGES_WITH_FILTERS else 1
+        val firstApiPage = (page - 1) * pagesPerLoad + 1
+        val lastApiPage = firstApiPage + pagesPerLoad - 1
+        val responses = coroutineScope {
+            (firstApiPage..lastApiPage).map { p ->
+                async {
+                    // The first page failing is a real error; the others are extra and may be missing.
+                    if (p == firstApiPage) api.searchMulti(q, page = p)
+                    else suspendRunCatching { api.searchMulti(q, page = p) }.getOrNull()
+                }
+            }.awaitAll().filterNotNull()
         }
-        return results.mapNotNull { dto ->
+        val totalPages = responses.first().totalPages
+        val items = responses.flatMap { it.results }.mapNotNull { dto ->
             when (dto.mediaType) {
                 "movie" -> dto.toMediaItem(MediaType.MOVIE)
                 "tv" -> dto.toMediaItem(MediaType.TV)
@@ -290,10 +293,11 @@ class TmdbRepository(
         }.distinctBy { "${it.mediaType}_${it.id}" }
             .filter { filters.matches(it) }
             .let { filters.sorted(it) }
+        return MediaPage(items, hasMore = totalPages > lastApiPage)
     }
 
     /** Browse without search text. With both types allowed, movies and series are interleaved. */
-    suspend fun discover(filters: SearchFilters, page: Int = 1): List<MediaItem> = coroutineScope {
+    suspend fun discover(filters: SearchFilters, page: Int = 1): MediaPage = coroutineScope {
         val (fromYear, toYear) = filters.year?.bounds() ?: (null to null)
         // "Latest" would otherwise open with films that are not out yet.
         val latestCap = if (filters.sort == SearchSort.LATEST && toYear == null) java.time.LocalDate.now().toString() else null
@@ -301,7 +305,7 @@ class TmdbRepository(
         val to = toYear?.let { "$it-12-31" } ?: latestCap
         val needsVotes = filters.minRating > 0 || filters.sort == SearchSort.RATING
         val includeAdult = filters.category == SearchCategory.ADULT_RATED || filters.category == SearchCategory.XXX
-        val lists = filters.mediaTypes.map { type ->
+        val responses = filters.mediaTypes().map { type ->
             async {
                 val cat = filters.category?.queryFor(type)
                 val isMovie = type == MediaType.MOVIE
@@ -322,13 +326,17 @@ class TmdbRepository(
                     sortBy = if (isMovie) filters.sort.movieKey else filters.sort.tvKey,
                     includeAdult = includeAdult,
                     page = page
-                ).results.mapNotNull { it.toMediaItem(type) }
+                ).let { response -> response to response.results.mapNotNull { it.toMediaItem(type) } }
             }
         }.awaitAll()
+        val lists = responses.map { it.second }
         val longest = lists.maxOfOrNull { it.size } ?: 0
         val merged = (0 until longest).flatMap { i -> lists.mapNotNull { it.getOrNull(i) } }
         // Each list is already in order; merging two needs one more pass.
-        if (lists.size > 1 && filters.sort != SearchSort.POPULAR) filters.sorted(merged) else merged
+        MediaPage(
+            items = if (lists.size > 1 && filters.sort != SearchSort.POPULAR) filters.sorted(merged) else merged,
+            hasMore = responses.any { (response, _) -> response.totalPages > page }
+        )
     }
 
     suspend fun getDetails(id: Int, type: MediaType): MediaDetails {

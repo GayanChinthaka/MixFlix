@@ -1,6 +1,7 @@
 package com.pokerlanka.mixflix.core.util
 
 import com.pokerlanka.mixflix.R
+import com.pokerlanka.mixflix.core.network.HttpStatusException
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -32,6 +33,12 @@ class ErrorMessagesTest {
         assertEquals(R.string.error_not_found, ErrorMessages.from(http(404)))
         assertEquals(R.string.error_too_many_requests, ErrorMessages.from(http(429)))
         assertEquals(R.string.error_server, ErrorMessages.from(http(503)))
+    }
+
+    @Test
+    fun webPageStatusesMapLikeApiStatuses() {
+        assertEquals(R.string.error_not_found, ErrorMessages.from(HttpStatusException(404, "https://en.yts.lu/x")))
+        assertEquals(R.string.error_server, ErrorMessages.from(HttpStatusException(503, "https://en.yts.lu/x")))
     }
 
     @Test

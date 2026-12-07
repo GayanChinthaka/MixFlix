@@ -21,6 +21,13 @@ data class MediaItem(
     val ytsUrl: String? = null
 )
 
+/** One page of search or browse results, and whether the source has another page after it. */
+data class MediaPage(val items: List<MediaItem>, val hasMore: Boolean) {
+    companion object {
+        val EMPTY = MediaPage(emptyList(), hasMore = false)
+    }
+}
+
 data class SeasonSummary(
     val seasonNumber: Int,
     val name: String,
