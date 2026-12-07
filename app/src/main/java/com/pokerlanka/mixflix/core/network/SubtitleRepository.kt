@@ -114,7 +114,11 @@ class SubtitleRepository(private val context: Context) {
                             val dlUrl = dto.subDownloadLink ?: return@async null
                             val fileName = dto.subFileName?.take(30)?.let { " • $it" }.orEmpty()
                             val localUri = downloadSlots.withPermit {
-                                downloadAndGunzip(dlUrl, dto.subFileName ?: "sinhala.srt")
+                                downloadAndGunzip(
+                                    url = dlUrl,
+                                    hintName = dto.subFileName ?: "sinhala.srt",
+                                    requireSinhala = true
+                                )
                             } ?: return@async null
                             SubtitleTrack(
                                 url = localUri,
@@ -129,7 +133,7 @@ class SubtitleRepository(private val context: Context) {
         return emptyList()
     }
 
-    private fun downloadAndGunzip(url: String, hintName: String): String? = runCatching {
+    private fun downloadAndGunzip(url: String, hintName: String, requireSinhala: Boolean = false): String? = runCatching {
         val req = Request.Builder()
             .url(url)
             .header("User-Agent", "TemporaryUserAgent")
@@ -137,15 +141,24 @@ class SubtitleRepository(private val context: Context) {
         NetworkModule.okHttpClient.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return null
             val bytes = resp.body?.bytes() ?: return null
+            val rawBytes = if (url.endsWith(".gz", ignoreCase = true) ||
+                (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte())
+            ) {
+                GZIPInputStream(bytes.inputStream()).use { it.readBytes() }
+            } else {
+                bytes
+            }
+            if (requireSinhala) {
+                // Skip mislabeled OpenSubtitles entries (e.g., Romanian/English files tagged as "sin"
+                // that only contain a short Sinhala credit/ad line).
+                val text = rawBytes.toString(Charsets.UTF_8)
+                val sinhalaCount = text.count { it in '\u0D80'..'\u0DFF' }
+                val latinCount = text.count { it in 'a'..'z' || it in 'A'..'Z' }
+                if (sinhalaCount == 0 || sinhalaCount * 2 < latinCount) return null
+            }
             val safeName = hintName.replace(Regex("[^a-zA-Z0-9._-]"), "_")
             val outFile = File(context.cacheDir, "$SUBTITLE_FILE_PREFIX${url.hashCode()}_$safeName.srt")
-            if (url.endsWith(".gz", ignoreCase = true) || (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte())) {
-                GZIPInputStream(bytes.inputStream()).use { gis ->
-                    outFile.outputStream().use { fos -> gis.copyTo(fos) }
-                }
-            } else {
-                outFile.writeBytes(bytes)
-            }
+            outFile.writeBytes(rawBytes)
             Uri.fromFile(outFile).toString()
         }
     }.getOrNull()

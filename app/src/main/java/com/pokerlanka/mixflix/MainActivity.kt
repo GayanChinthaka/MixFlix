@@ -205,6 +205,7 @@ private fun MoviepireRoot(
     val searchQuery by viewModel.searchQuery.collectAsState()
     val searchResults by viewModel.searchResults.collectAsState()
     val isSearching by viewModel.isSearching.collectAsState()
+    val isLoadingMoreSearch by viewModel.isLoadingMoreSearch.collectAsState()
     val searchErrorRes by viewModel.searchErrorRes.collectAsState()
     val searchFilters by viewModel.searchFilters.collectAsState()
     val detailsState by viewModel.detailsState.collectAsState()
@@ -375,12 +376,14 @@ private fun MoviepireRoot(
                     query = searchQuery,
                     results = searchResults,
                     isSearching = isSearching,
+                    isLoadingMore = isLoadingMoreSearch,
                     isTv = isTv,
                     errorRes = searchErrorRes,
                     filters = searchFilters,
                     onFiltersChange = { viewModel.onSearchFiltersChanged(it) },
                     onQueryChange = { viewModel.onSearchQueryChanged(it) },
                     onRetry = { viewModel.retrySearch() },
+                    onLoadMore = { viewModel.loadMoreSearchResults() },
                     onMediaClick = openDetails
                 )
                 AppTab.WATCHLIST -> WatchlistScreen(
@@ -401,9 +404,6 @@ private fun MoviepireRoot(
                     cacheSizeBytes = cacheSizeBytes,
                     updateState = updateState,
                     onSelectSource = { viewModel.setSource(it) },
-                    onAddCustomSite = { name, url -> viewModel.addCustomSite(name, url) },
-                    onSelectCustomSite = { viewModel.selectCustomSite(it) },
-                    onRemoveCustomSite = { viewModel.removeCustomSite(it) },
                     onSetDefaultQuality = { viewModel.setDefaultQuality(it) },
                     onSetDefaultSubtitleLang = { viewModel.setDefaultSubtitleLang(it) },
                     onSetPipEnabled = { viewModel.setPipEnabled(it) },

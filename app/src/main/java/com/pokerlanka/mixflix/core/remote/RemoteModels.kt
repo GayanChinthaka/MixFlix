@@ -20,7 +20,6 @@ data class RemoteCommand(
     val season: Int = 1,
     val episode: Int = 1,
     val source: String? = null,
-    val customUrl: String? = null,
     val positionMs: Long = 0L,
     val streamUrl: String? = null,
     val streamHeadersJson: String? = null,
@@ -42,7 +41,6 @@ data class PlayOnTvRequest(
     val season: Int = 1,
     val episode: Int = 1,
     val source: SourceProvider,
-    val customUrl: String? = null,
     val positionMs: Long = 0L,
     val streamUrl: String? = null,
     val streamHeaders: Map<String, String> = emptyMap()

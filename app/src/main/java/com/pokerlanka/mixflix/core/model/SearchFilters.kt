@@ -22,7 +22,6 @@ data class CategoryQuery(val genreId: Int? = null, val keywordId: Int? = null, v
  * Ids were checked against the TMDB API on 2026-12-06.
  */
 enum class SearchCategory(@StringRes val labelRes: Int, val movie: CategoryQuery?, val tv: CategoryQuery?) {
-    ADULT_RATED(R.string.genre_adult_rated, CategoryQuery(adultRated = true), null),
     ACTION(R.string.genre_action, CategoryQuery(28), CategoryQuery(10759)),
     ADVENTURE(R.string.genre_adventure, CategoryQuery(12), CategoryQuery(10759)),
     ANIMATION(R.string.genre_animation, CategoryQuery(16), CategoryQuery(16)),
@@ -31,26 +30,33 @@ enum class SearchCategory(@StringRes val labelRes: Int, val movie: CategoryQuery
     CRIME(R.string.genre_crime, CategoryQuery(80), CategoryQuery(80)),
     DOCUMENTARY(R.string.genre_documentary, CategoryQuery(99), CategoryQuery(99)),
     DRAMA(R.string.genre_drama, CategoryQuery(18), CategoryQuery(18)),
+    EVENTS(R.string.genre_events, null, CategoryQuery(keywordId = 6075)),
     FAMILY(R.string.genre_family, CategoryQuery(10751), CategoryQuery(10751)),
     FANTASY(R.string.genre_fantasy, CategoryQuery(14), CategoryQuery(10765)),
     FILM_NOIR(R.string.genre_film_noir, CategoryQuery(keywordId = 9807), CategoryQuery(keywordId = 9807)),
     GAME_SHOW(R.string.genre_game_show, null, CategoryQuery(keywordId = 4325)),
     HISTORY(R.string.genre_history, CategoryQuery(36), null),
     HORROR(R.string.genre_horror, CategoryQuery(27), null),
+    KIDS(R.string.genre_kids, null, CategoryQuery(10762)),
     MUSIC(R.string.genre_music, CategoryQuery(10402), null),
     MUSICAL(R.string.genre_musical, CategoryQuery(keywordId = 4344), CategoryQuery(keywordId = 4344)),
     MYSTERY(R.string.genre_mystery, CategoryQuery(9648), CategoryQuery(9648)),
     NEWS(R.string.genre_news, null, CategoryQuery(10763)),
+    POLITICS(R.string.genre_politics, null, CategoryQuery(10768)),
     REALITY(R.string.genre_reality, null, CategoryQuery(10764)),
     ROMANCE(R.string.genre_romance, CategoryQuery(10749), null),
     SCIENCE_FICTION(R.string.genre_science_fiction, CategoryQuery(878), CategoryQuery(10765)),
     SHORT(R.string.genre_short, CategoryQuery(keywordId = 263548), null),
+    SOAP(R.string.genre_soap, null, CategoryQuery(10766)),
     SPORT(R.string.genre_sport, CategoryQuery(keywordId = 6075), CategoryQuery(keywordId = 6075)),
+    SPORTS_EVENTS(R.string.genre_sports_events, CategoryQuery(keywordId = 6075), CategoryQuery(keywordId = 6075)),
     TALK(R.string.genre_talk, null, CategoryQuery(10767)),
     THRILLER(R.string.genre_thriller, CategoryQuery(53), null),
     TV_MOVIE(R.string.genre_tv_movie, CategoryQuery(10770), null),
     WAR(R.string.genre_war, CategoryQuery(10752), CategoryQuery(10768)),
-    WESTERN(R.string.genre_western, CategoryQuery(37), CategoryQuery(37));
+    WESTERN(R.string.genre_western, CategoryQuery(37), CategoryQuery(37)),
+    XXX(R.string.genre_xxx, CategoryQuery(adultRated = true), null),
+    ADULT_RATED(R.string.genre_adult_rated, CategoryQuery(adultRated = true), null);
 
     fun queryFor(type: MediaType): CategoryQuery? = if (type == MediaType.MOVIE) movie else tv
 

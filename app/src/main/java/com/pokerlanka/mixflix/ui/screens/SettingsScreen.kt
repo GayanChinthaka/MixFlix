@@ -27,10 +27,8 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Devices
 import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.HighQuality
@@ -120,9 +118,6 @@ fun SettingsScreen(
     cacheSizeBytes: Long,
     updateState: UpdateCheckState,
     onSelectSource: (SourceProvider) -> Unit,
-    onAddCustomSite: (name: String, url: String) -> Unit,
-    onSelectCustomSite: (String) -> Unit,
-    onRemoveCustomSite: (String) -> Unit,
     onSetDefaultQuality: (Int) -> Unit,
     onSetDefaultSubtitleLang: (String) -> Unit,
     onSetPipEnabled: (Boolean) -> Unit,
@@ -162,10 +157,7 @@ fun SettingsScreen(
         SettingsSection.STREAM_SOURCE -> StreamSourceSettingsSubScreen(
             settings = settings,
             onBack = { activeSection = SettingsSection.MAIN },
-            onSelectSource = onSelectSource,
-            onAddCustomSite = onAddCustomSite,
-            onSelectCustomSite = onSelectCustomSite,
-            onRemoveCustomSite = onRemoveCustomSite
+            onSelectSource = onSelectSource
         )
         SettingsSection.PLAYER -> PlayerSettingsSubScreen(
             settings = settings,
@@ -352,14 +344,8 @@ private fun SubScreenScaffold(
 private fun StreamSourceSettingsSubScreen(
     settings: UserSettings,
     onBack: () -> Unit,
-    onSelectSource: (SourceProvider) -> Unit,
-    onAddCustomSite: (name: String, url: String) -> Unit,
-    onSelectCustomSite: (String) -> Unit,
-    onRemoveCustomSite: (String) -> Unit
+    onSelectSource: (SourceProvider) -> Unit
 ) {
-    var customName by remember { mutableStateOf("") }
-    var customUrl by remember { mutableStateOf("") }
-
     SubScreenScaffold(title = stringResource(R.string.settings_section_stream_source), onBack = onBack) {
         LazyColumn(
             contentPadding = PaddingValues(16.dp),
@@ -385,72 +371,6 @@ private fun StreamSourceSettingsSubScreen(
                                 Text(provider.displayName, color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.Medium)
                                 if (provider.baseUrl.isNotBlank()) {
                                     Text(provider.baseUrl, color = Color.Gray, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            item {
-                SectionCard(stringResource(R.string.settings_add_custom_site)) {
-                    OutlinedTextField(
-                        value = customName,
-                        onValueChange = { customName = it },
-                        placeholder = { Text(stringResource(R.string.settings_site_name_hint), color = Color.Gray) },
-                        singleLine = true,
-                        colors = textFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(8.dp))
-                    OutlinedTextField(
-                        value = customUrl,
-                        onValueChange = { customUrl = it },
-                        placeholder = { Text("https://example.com", color = Color.Gray) },
-                        singleLine = true,
-                        colors = textFieldColors(),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Spacer(Modifier.height(10.dp))
-                    Button(
-                        onClick = {
-                            if (customUrl.isNotBlank()) {
-                                onAddCustomSite(customName, customUrl)
-                                customName = ""
-                                customUrl = ""
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed)
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = null)
-                        Spacer(Modifier.width(6.dp))
-                        Text(stringResource(R.string.settings_save_custom_url))
-                    }
-
-                    if (settings.customSites.isNotEmpty()) {
-                        Spacer(Modifier.height(14.dp))
-                        Text(stringResource(R.string.settings_saved_custom_sites), color = Color.LightGray, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                        settings.customSites.forEach { site ->
-                            val isActive = settings.selectedSource == SourceProvider.CUSTOM &&
-                                settings.activeCustomSite?.id == site.id
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clickable { onSelectCustomSite(site.id) }
-                                    .padding(vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                RadioButton(
-                                    selected = isActive,
-                                    onClick = { onSelectCustomSite(site.id) },
-                                    colors = RadioButtonDefaults.colors(selectedColor = MoviepireRed)
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(site.name, color = Color.White, fontSize = 14.sp)
-                                    Text(site.baseUrl, color = Color.Gray, fontSize = 12.sp)
-                                }
-                                IconButton(onClick = { onRemoveCustomSite(site.id) }) {
-                                    Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.settings_delete), tint = Color.Gray)
                                 }
                             }
                         }
@@ -1078,14 +998,6 @@ private fun SectionCard(
         }
     }
 }
-
-@Composable
-private fun textFieldColors() = OutlinedTextFieldDefaults.colors(
-    focusedBorderColor = MoviepireRed,
-    unfocusedBorderColor = Color.DarkGray,
-    focusedTextColor = Color.White,
-    unfocusedTextColor = Color.White
-)
 
 private fun generateQrBitmap(content: String, sizePx: Int): Bitmap? = runCatching {
     val matrix = QRCodeWriter().encode(content, BarcodeFormat.QR_CODE, sizePx, sizePx)

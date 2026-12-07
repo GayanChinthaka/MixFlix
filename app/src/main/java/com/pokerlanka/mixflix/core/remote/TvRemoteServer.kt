@@ -148,7 +148,6 @@ class TvRemoteServer(private val context: Context) {
                                             season = cmd.season,
                                             episode = cmd.episode,
                                             source = source,
-                                            customUrl = cmd.customUrl,
                                             positionMs = cmd.positionMs,
                                             streamUrl = cmd.streamUrl,
                                             streamHeaders = headersMap

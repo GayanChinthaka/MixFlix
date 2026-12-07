@@ -17,7 +17,8 @@ data class MediaItem(
     val genreIds: List<Int> = emptyList(),
     /** First release (movie) or first air date (series), "yyyy-MM-dd"; empty if unknown. */
     val releaseDate: String = "",
-    val voteCount: Int = 0
+    val voteCount: Int = 0,
+    val ytsUrl: String? = null
 )
 
 data class SeasonSummary(
@@ -54,14 +55,8 @@ data class MediaDetails(
 enum class SourceProvider(val displayName: String, val baseUrl: String) {
     MOVIEPIRE("Moviepire (moviepire.sc)", "https://moviepire.sc"),
     FILMPIRE("Filmpire (filmpire.cc)", "https://www.filmpire.cc"),
-    CUSTOM("Custom Site URL", "")
+    YTS("YTS (en.yts.lu)", "https://en.yts.lu")
 }
-
-data class CustomSiteConfig(
-    val id: String,
-    val name: String,
-    val baseUrl: String
-)
 
 data class SubtitleTrack(
     val url: String,

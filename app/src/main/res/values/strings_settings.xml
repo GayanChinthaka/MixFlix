@@ -34,11 +34,6 @@
 
     <!-- Settings: stream source -->
     <string name="settings_select_primary_source">Select Primary Source</string>
-    <string name="settings_add_custom_site">Add Custom Site URL</string>
-    <string name="settings_site_name_hint">Site Name (optional)</string>
-    <string name="settings_save_custom_url">Save Custom URL</string>
-    <string name="settings_saved_custom_sites">Saved Custom Sites</string>
-    <string name="settings_delete">Delete</string>
 
     <!-- Settings: player -->
     <string name="settings_quality_1080">1080p Full HD</string>

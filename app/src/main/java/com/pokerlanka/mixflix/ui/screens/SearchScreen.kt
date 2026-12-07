@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -39,7 +40,9 @@ import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.text.input.ImeAction
 import com.pokerlanka.mixflix.core.model.MediaItem
 import com.pokerlanka.mixflix.core.model.MediaType
@@ -55,12 +58,14 @@ fun SearchScreen(
     query: String,
     results: List<MediaItem>,
     isSearching: Boolean,
+    isLoadingMore: Boolean = false,
     isTv: Boolean,
     @StringRes errorRes: Int? = null,
     filters: SearchFilters = SearchFilters(),
     onFiltersChange: (SearchFilters) -> Unit = {},
     onQueryChange: (String) -> Unit,
     onRetry: () -> Unit = {},
+    onLoadMore: () -> Unit = {},
     onMediaClick: (Int, MediaType) -> Unit
 ) {
     val keyboard = LocalSoftwareKeyboardController.current
@@ -68,6 +73,15 @@ fun SearchScreen(
     // Scrolling the results means the viewer is done typing.
     LaunchedEffect(gridState.isScrollInProgress) {
         if (gridState.isScrollInProgress) keyboard?.hide()
+    }
+    LaunchedEffect(gridState, results.size, isLoadingMore) {
+        snapshotFlow {
+            val lastVisible = gridState.layoutInfo.visibleItemsInfo.lastOrNull()?.index ?: -1
+            val total = gridState.layoutInfo.totalItemsCount
+            total > 0 && lastVisible >= total - 6
+        }.distinctUntilChanged().collect { nearEnd ->
+            if (nearEnd && !isLoadingMore) onLoadMore()
+        }
     }
 
     Column(
@@ -168,6 +182,18 @@ fun SearchScreen(
                                 onMediaClick(item.id, item.mediaType)
                             }
                         )
+                    }
+                    if (isLoadingMore) {
+                        item(span = { GridItemSpan(maxLineSpan) }) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 16.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(color = MoviepireRed)
+                            }
+                        }
                     }
                 }
             }

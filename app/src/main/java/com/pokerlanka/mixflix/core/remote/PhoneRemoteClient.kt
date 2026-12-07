@@ -161,7 +161,6 @@ class PhoneRemoteClient(private val context: Context) {
             season = req.season,
             episode = req.episode,
             source = req.source.name,
-            customUrl = req.customUrl,
             positionMs = req.positionMs,
             streamUrl = req.streamUrl,
             streamHeadersJson = if (req.streamHeaders.isNotEmpty()) gson.toJson(req.streamHeaders) else null

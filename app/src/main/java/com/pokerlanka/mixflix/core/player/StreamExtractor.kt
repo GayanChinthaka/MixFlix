@@ -12,7 +12,6 @@ import android.webkit.WebViewClient
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.pokerlanka.mixflix.core.adblock.AdBlockEngine
-import com.pokerlanka.mixflix.core.model.CustomSiteConfig
 import com.pokerlanka.mixflix.core.model.MediaType
 import com.pokerlanka.mixflix.core.model.SourceProvider
 import com.pokerlanka.mixflix.core.model.StreamResult
@@ -28,10 +27,9 @@ object EmbedUrlBuilder {
         season: Int,
         episode: Int,
         source: SourceProvider,
-        customSite: CustomSiteConfig?,
         preferredLabel: String? = null
     ): List<Pair<String, String>> {
-        val candidates = buildInDefaultOrder(mediaId, mediaType, season, episode, source, customSite)
+        val candidates = buildInDefaultOrder(mediaId, mediaType, season, episode, source)
         if (preferredLabel == null) return candidates
         // Try the server that worked last time first; keep the rest in their usual order.
         val (preferred, others) = candidates.partition { it.first == preferredLabel }
@@ -43,8 +41,7 @@ object EmbedUrlBuilder {
         mediaType: MediaType,
         season: Int,
         episode: Int,
-        source: SourceProvider,
-        customSite: CustomSiteConfig?
+        source: SourceProvider
     ): List<Pair<String, String>> {
         val filmpireCandidates = when (mediaType) {
             MediaType.MOVIE -> listOf(
@@ -61,33 +58,44 @@ object EmbedUrlBuilder {
 
         val moviepireCandidates = when (mediaType) {
             MediaType.MOVIE -> listOf(
-                "Moviepire • Site" to "https://moviepire.sc/movie/$mediaId"
+                "Moviepire • VidCore" to "https://vidcore.net/movie/$mediaId?autoPlay=true",
+                "Moviepire • VidFast" to "https://vidfast.vc/movie/$mediaId?autoPlay=true&theme=ec1c24&",
+                "Moviepire • VAPlayer" to "https://vaplayer.ru/embed/movie/$mediaId?skin=netflix&color=e50914&autoplay=1&",
+                "Moviepire • ScreenFetch" to "https://screenfetch4.cyou/embed/movie?tmdb=$mediaId",
+                "Moviepire • VidSrc" to "https://vidsrc.me/embed/movie/$mediaId"
             )
             MediaType.TV -> listOf(
-                "Moviepire • Site" to "https://moviepire.sc/series/$mediaId"
+                "Moviepire • VidSrc.xyz" to "https://vidsrc.xyz/embed/tv/$mediaId/$season-$episode",
+                "Moviepire • VidFast" to "https://vidfast.vc/tv/$mediaId/$season/$episode?autoPlay=true&theme=ec1c24&nextButton=true&",
+                "Moviepire • VAPlayer" to "https://vaplayer.ru/embed/tv/$mediaId/$season/$episode?skin=netflix&color=e50914&autoplay=1&",
+                "Moviepire • ScreenFetch" to "https://screenfetch4.cyou/embed/tv?tmdb=$mediaId&season=$season&episode=$episode",
+                "Moviepire • VidSrc" to "https://vidsrc.me/embed/tv/$mediaId"
+            )
+        }
+
+        val ytsCandidates = when (mediaType) {
+            MediaType.MOVIE -> listOf(
+                "YTS • LightServ" to "https://en.yts.lu/lightserv/movie/$mediaId",
+                "YTS • VidSrc VIP" to "https://embed.vidsrc.si/embed/movie/$mediaId?autoplay=1&ds_lang=en",
+                "YTS • VidFast" to "https://vidfast.pro/movie/$mediaId?autoPlay=true",
+                "YTS • VidLink" to "https://vidlink.pro/movie/$mediaId?autoplay=true&title=true",
+                "YTS • VidUp" to "https://vidup.to/movie/$mediaId?autoPlay=true",
+                "YTS • VidRock" to "https://vidrock.net/movie/$mediaId"
+            )
+            MediaType.TV -> listOf(
+                "YTS • LightServ" to "https://en.yts.lu/lightserv/tv/$mediaId/$season/$episode",
+                "YTS • VidSrc VIP" to "https://embed.vidsrc.si/embed/tv/$mediaId/$season/$episode?autoplay=1&ds_lang=en",
+                "YTS • VidFast" to "https://vidfast.pro/tv/$mediaId/$season/$episode?autoPlay=true",
+                "YTS • VidLink" to "https://vidlink.pro/tv/$mediaId/$season/$episode?autoplay=true&title=true",
+                "YTS • VidUp" to "https://vidup.to/tv/$mediaId/$season/$episode?autoPlay=true",
+                "YTS • VidRock" to "https://vidrock.net/tv/$mediaId/$season/$episode"
             )
         }
 
         return when (source) {
-            SourceProvider.MOVIEPIRE -> moviepireCandidates + filmpireCandidates
-            SourceProvider.FILMPIRE -> filmpireCandidates + moviepireCandidates
-            SourceProvider.CUSTOM -> {
-                val base = customSite?.baseUrl?.trimEnd('/').orEmpty()
-                val label = customSite?.name ?: "Custom"
-                val customCandidates = if (base.isNotBlank()) {
-                    when (mediaType) {
-                        MediaType.MOVIE -> listOf(
-                            "$label • Watch" to "$base/watch/index.html?type=movie&id=$mediaId&server=1",
-                            "$label • Movie" to "$base/movie/$mediaId"
-                        )
-                        MediaType.TV -> listOf(
-                            "$label • Watch" to "$base/watch/index.html?type=tv&id=$mediaId&season=$season&episode=$episode&server=1",
-                            "$label • Series" to "$base/tv/$mediaId/$season/$episode"
-                        )
-                    }
-                } else emptyList()
-                customCandidates + filmpireCandidates + moviepireCandidates
-            }
+            SourceProvider.MOVIEPIRE -> moviepireCandidates
+            SourceProvider.FILMPIRE -> filmpireCandidates
+            SourceProvider.YTS -> ytsCandidates
         }
     }
 }

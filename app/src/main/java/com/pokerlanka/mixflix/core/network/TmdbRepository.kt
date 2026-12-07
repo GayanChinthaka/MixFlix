@@ -13,6 +13,7 @@ import android.content.Context
 import okhttp3.Cache
 import okhttp3.OkHttpClient
 import okhttp3.Response
+import com.pokerlanka.mixflix.core.model.SearchCategory
 import com.pokerlanka.mixflix.core.model.SearchFilters
 import com.pokerlanka.mixflix.core.model.SearchSort
 import kotlinx.coroutines.async
@@ -265,17 +266,20 @@ class TmdbRepository(
      * Text search narrowed by [filters]. TMDB cannot filter a text search, so with filters
      * on, more pages are read and filtered here, so enough results are left.
      */
-    suspend fun search(query: String, filters: SearchFilters = SearchFilters()): List<MediaItem> {
+    suspend fun search(query: String, filters: SearchFilters = SearchFilters(), page: Int = 1): List<MediaItem> {
         if (query.isBlank()) return emptyList()
-        val pages = if (filters.isActive) SEARCH_PAGES_WITH_FILTERS else 1
-        val results = coroutineScope {
-            (1..pages).map { page ->
-                async {
-                    // Page 1 failing is a real error; later pages are extra and may be missing.
-                    if (page == 1) api.searchMulti(query.trim(), page = page).results
-                    else suspendRunCatching { api.searchMulti(query.trim(), page = page).results }.getOrDefault(emptyList())
-                }
-            }.awaitAll().flatten()
+        val results = if (page == 1 && filters.isActive) {
+            coroutineScope {
+                (1..SEARCH_PAGES_WITH_FILTERS).map { p ->
+                    async {
+                        if (p == 1) api.searchMulti(query.trim(), page = p).results
+                        else suspendRunCatching { api.searchMulti(query.trim(), page = p).results }.getOrDefault(emptyList())
+                    }
+                }.awaitAll().flatten()
+            }
+        } else {
+            val apiPage = if (filters.isActive) SEARCH_PAGES_WITH_FILTERS + page - 1 else page
+            api.searchMulti(query.trim(), page = apiPage).results
         }
         return results.mapNotNull { dto ->
             when (dto.mediaType) {
@@ -289,13 +293,14 @@ class TmdbRepository(
     }
 
     /** Browse without search text. With both types allowed, movies and series are interleaved. */
-    suspend fun discover(filters: SearchFilters): List<MediaItem> = coroutineScope {
+    suspend fun discover(filters: SearchFilters, page: Int = 1): List<MediaItem> = coroutineScope {
         val (fromYear, toYear) = filters.year?.bounds() ?: (null to null)
         // "Latest" would otherwise open with films that are not out yet.
         val latestCap = if (filters.sort == SearchSort.LATEST && toYear == null) java.time.LocalDate.now().toString() else null
         val from = fromYear?.let { "$it-01-01" }
         val to = toYear?.let { "$it-12-31" } ?: latestCap
         val needsVotes = filters.minRating > 0 || filters.sort == SearchSort.RATING
+        val includeAdult = filters.category == SearchCategory.ADULT_RATED || filters.category == SearchCategory.XXX
         val lists = filters.mediaTypes.map { type ->
             async {
                 val cat = filters.category?.queryFor(type)
@@ -314,7 +319,9 @@ class TmdbRepository(
                     networkId = filters.network?.tmdbId.takeIf { !isMovie },
                     minRating = filters.minRating.takeIf { it > 0 },
                     minVotes = DISCOVER_MIN_VOTES.takeIf { needsVotes },
-                    sortBy = if (isMovie) filters.sort.movieKey else filters.sort.tvKey
+                    sortBy = if (isMovie) filters.sort.movieKey else filters.sort.tvKey,
+                    includeAdult = includeAdult,
+                    page = page
                 ).results.mapNotNull { it.toMediaItem(type) }
             }
         }.awaitAll()
