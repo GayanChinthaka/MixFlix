@@ -29,12 +29,58 @@ private data class StremioSubDto(
     val subtitleFileName: String? = null
 )
 
-private data class OpenSubRestDto(
+internal data class OpenSubRestDto(
     @SerializedName("SubFileName") val subFileName: String? = null,
     @SerializedName("SubDownloadLink") val subDownloadLink: String? = null,
     @SerializedName("LanguageName") val languageName: String? = null,
-    @SerializedName("SubFormat") val subFormat: String? = null
+    @SerializedName("SubFormat") val subFormat: String? = null,
+    /** IMDb id of the film or episode, digits only. */
+    @SerializedName("IDMovieImdb") val imdbId: String? = null,
+    /** IMDb id of the series an episode belongs to, digits only. */
+    @SerializedName("SeriesIMDBParent") val seriesImdbId: String? = null,
+    @SerializedName("SeriesSeason") val season: String? = null,
+    @SerializedName("SeriesEpisode") val episode: String? = null,
+    /** "movie", "episode" or "tv". */
+    @SerializedName("MovieKind") val kind: String? = null,
+    /** For an episode: "\"Series name\" Episode name". */
+    @SerializedName("MovieName") val movieName: String? = null
 )
+
+/**
+ * True when a subtitle from a title search belongs to the title being watched. A title search
+ * also finds other titles with similar words: "Avatar Aang: The Last Airbender" (2026) finds
+ * "The Last Airbender" (2010). Showing no subtitle is better than showing one for another film.
+ */
+internal fun OpenSubRestDto.isFor(
+    numericImdb: String,
+    title: String,
+    mediaType: MediaType,
+    season: Int,
+    episode: Int
+): Boolean {
+    fun digits(id: String?) = id?.trimStart('0').orEmpty()
+    return when (mediaType) {
+        MediaType.MOVIE -> if (numericImdb.isNotBlank()) {
+            digits(imdbId) == numericImdb
+        } else {
+            kind.equals("movie", ignoreCase = true) && normalizeTitle(movieName) == normalizeTitle(title)
+        }
+        MediaType.TV -> {
+            val sameEpisode = season.toString() == this.season?.trim() && episode.toString() == this.episode?.trim()
+            val sameSeries = if (numericImdb.isNotBlank()) {
+                digits(seriesImdbId) == numericImdb
+            } else {
+                // The series name is the quoted part: "\"Series name\" Episode name".
+                val series = movieName?.trim()?.removePrefix("\"")?.substringBefore('"')
+                kind.equals("episode", ignoreCase = true) && normalizeTitle(series) == normalizeTitle(title)
+            }
+            sameEpisode && sameSeries
+        }
+    }
+}
+
+private fun normalizeTitle(text: String?): String =
+    text.orEmpty().lowercase().replace(Regex("[^\\p{L}\\p{N}]+"), " ").trim()
 
 private const val SUBTITLE_FILE_PREFIX = "sub_"
 private const val SUBTITLE_FILE_MAX_AGE_MS = 24L * 60 * 60 * 1000
@@ -103,6 +149,7 @@ class SubtitleRepository(private val context: Context) {
             val list = runCatching {
                 gson.fromJson(body, Array<OpenSubRestDto>::class.java)?.toList().orEmpty()
             }.getOrDefault(emptyList())
+                .filter { it.isFor(numericImdb, title, mediaType, season, episode) }
 
             if (list.isNotEmpty()) {
                 // Download & gunzip top Sinhala subtitles to local cache so ExoPlayer reads UTF-8 .srt
