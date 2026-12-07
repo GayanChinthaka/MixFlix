@@ -3,6 +3,7 @@ package com.pokerlanka.mixflix.core.model
 import androidx.annotation.StringRes
 import com.pokerlanka.mixflix.R
 import java.util.Calendar
+import java.util.Locale
 
 enum class SearchType(@StringRes val labelRes: Int) {
     ALL(R.string.search_type_all),
@@ -27,10 +28,6 @@ enum class SearchProvider {
     /** YTS has no vote counts: Most voted would be the same list as Popular. */
     val sorts: List<SearchSort>
         get() = if (this == YTS) SearchSort.entries - SearchSort.MOST_VOTED else SearchSort.entries
-
-    /** ISO country codes this provider can filter by. */
-    val countries: List<String>
-        get() = if (this == YTS) YTS_COUNTRIES.keys.toList() else SEARCH_COUNTRIES
 
     val networks: List<SearchNetwork>
         get() = SearchNetwork.entries.filter { this == TMDB || it.ytsName != null }
@@ -171,7 +168,7 @@ private val YTS_SERIES_GENRES: Map<SearchCategory, String> = mapOf(
     SearchCategory.WESTERN to "Western"
 )
 
-/** Year ranges that move with the calendar: in 2026, 2026 / 2025 / 2020–2025 / 2010–2020 / before 2010. */
+/** Year ranges that move with the calendar: in 2026, 2026 / 2025 / 2020–2025 / 2010–2019 / before 2010. */
 enum class YearRange {
     THIS_YEAR, LAST_YEAR, LAST_FIVE, LAST_TEN, OLDER;
 
@@ -180,7 +177,7 @@ enum class YearRange {
         THIS_YEAR -> now to now
         LAST_YEAR -> now - 1 to now - 1
         LAST_FIVE -> now - 6 to now - 1
-        LAST_TEN -> now - 16 to now - 6
+        LAST_TEN -> now - 16 to now - 7
         OLDER -> null to now - 17
     }
 
@@ -213,27 +210,27 @@ enum class SearchSort(@StringRes val labelRes: Int, val movieKey: String, val tv
     ALPHABETICAL(R.string.sort_alphabetical, "title.asc", "name.asc")
 }
 
-/** Countries offered as a TMDB filter (ISO 3166 codes); names come from the phone's language. */
-val SEARCH_COUNTRIES = listOf(
-    "US", "GB", "IN", "LK", "KR", "JP", "CN", "HK", "TW", "TH", "PH", "ID",
-    "FR", "DE", "ES", "IT", "TR", "RU", "CA", "AU", "MX", "BR", "NG", "EG"
+/**
+ * Original languages offered as a filter, as ISO 639-1 codes the way TMDB and YTS write
+ * them ("cn" is TMDB's code for Cantonese). Both sources take any of these; one with no
+ * titles in it gives an empty list. Sinhala included: YTS has a few Sinhala films.
+ */
+val SEARCH_LANGUAGES = listOf(
+    "en", "si", "ta", "hi", "te", "ml", "kn", "bn", "mr", "pa", "ur", "gu",
+    "ja", "ko", "zh", "cn", "th", "id", "ms", "tl", "vi",
+    "fr", "de", "es", "it", "pt", "ru", "tr", "ar", "fa", "he",
+    "pl", "nl", "sv", "da", "no", "fi", "uk", "el", "cs", "hu", "ro"
 )
 
-/**
- * The countries en.yts.lu filters by, as ISO code to the name the site expects. The site
- * matches any country whose name contains the text, so an ISO code ("US") finds the wrong
- * countries ("Australia"). Read from the site on 2026-12-07.
- */
-val YTS_COUNTRIES: Map<String, String> = linkedMapOf(
-    "US" to "United States", "GB" to "United Kingdom", "IN" to "India", "JP" to "Japan",
-    "KR" to "South Korea", "CA" to "Canada", "FR" to "France", "DE" to "Germany",
-    "IT" to "Italy", "ES" to "Spain", "CN" to "China", "HK" to "Hong Kong",
-    "AU" to "Australia", "TR" to "Turkey", "MX" to "Mexico", "BR" to "Brazil",
-    "SE" to "Sweden", "PL" to "Poland", "RU" to "Russia", "NL" to "Netherlands",
-    "BE" to "Belgium", "DK" to "Denmark", "NO" to "Norway", "AR" to "Argentina",
-    "TH" to "Thailand", "PH" to "Philippines", "ID" to "Indonesia", "IR" to "Iran",
-    "EG" to "Egypt", "NG" to "Nigeria", "IE" to "Ireland", "NZ" to "New Zealand"
-)
+/** A language's name in [displayIn] (the phone's language by default); the code if unknown. */
+fun languageName(code: String, displayIn: Locale = Locale.getDefault()): String {
+    // TMDB writes Cantonese as "cn", which is not a language code; Cantonese is "yue".
+    val tag = if (code == "cn") "yue" else code
+    return Locale(tag).getDisplayLanguage(displayIn)
+        .takeIf { it.isNotBlank() && !it.equals(tag, ignoreCase = true) }
+        ?.replaceFirstChar { it.titlecase(displayIn) }
+        ?: code.uppercase()
+}
 
 /**
  * TV networks and streaming services, with TMDB network ids checked on 2026-12-06 and the
@@ -265,14 +262,14 @@ data class SearchFilters(
     /** Lowest rating out of 10; 0 means any. */
     val minRating: Int = 0,
     val sort: SearchSort = SearchSort.POPULAR,
-    /** ISO country code of origin, or null for any. */
-    val country: String? = null,
+    /** Original language, ISO 639-1, or null for any. */
+    val language: String? = null,
     /** Series only. */
     val network: SearchNetwork? = null
 ) {
     val isActive: Boolean
         get() = type != SearchType.ALL || category != null || year != null || minRating > 0 ||
-            sort != SearchSort.POPULAR || country != null || network != null
+            sort != SearchSort.POPULAR || language != null || network != null
 
     /**
      * Filters that TMDB can only apply when browsing, so they are skipped for text searches.
@@ -280,7 +277,7 @@ data class SearchFilters(
      */
     fun hasBrowseOnlyFilters(provider: SearchProvider): Boolean =
         provider == SearchProvider.TMDB &&
-            ((category != null && !category.worksWithText) || country != null || network != null)
+            ((category != null && !category.worksWithText) || network != null)
 
     /** The media types these filters allow on [provider]. */
     fun mediaTypes(provider: SearchProvider = SearchProvider.TMDB): List<MediaType> = when (type) {
@@ -299,7 +296,6 @@ data class SearchFilters(
         category = category?.takeIf { it in provider.categories },
         minRating = minRating.takeIf { it in provider.ratingOptions } ?: 0,
         sort = sort.takeIf { it in provider.sorts } ?: SearchSort.POPULAR,
-        country = country?.takeIf { it in provider.countries },
         network = network?.takeIf { it in provider.networks }
     )
 
@@ -313,6 +309,7 @@ data class SearchFilters(
             if (!year.contains(y)) return false
         }
         if (minRating > 0 && item.rating < minRating) return false
+        if (language != null && item.originalLanguage != language) return false
         return true
     }
 

@@ -134,11 +134,11 @@
     <string name="sort_rating">Rating</string>
     <string name="sort_most_voted">Most voted</string>
     <string name="sort_alphabetical">A – Z</string>
-    <string name="search_filter_country">Country</string>
-    <string name="search_filter_any_country">Any country</string>
+    <string name="search_filter_language">Language</string>
+    <string name="search_filter_any_language">Any language</string>
     <string name="search_filter_network">Network</string>
     <string name="search_filter_any_network">Any network</string>
-    <string name="search_browse_only_note">Country, network and some categories only apply when the search box is empty.</string>
+    <string name="search_browse_only_note">Network and some categories only apply when the search box is empty.</string>
     <string name="genre_adult_rated">18+</string>
     <string name="genre_action">Action</string>
     <string name="genre_adventure">Adventure</string>

@@ -30,7 +30,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.pokerlanka.mixflix.R
+import com.pokerlanka.mixflix.core.model.SEARCH_LANGUAGES
 import com.pokerlanka.mixflix.core.model.SearchFilters
+import com.pokerlanka.mixflix.core.model.languageName
 import com.pokerlanka.mixflix.core.model.SearchCategory
 import com.pokerlanka.mixflix.core.model.SearchNetwork
 import com.pokerlanka.mixflix.core.model.SearchProvider
@@ -39,7 +41,6 @@ import com.pokerlanka.mixflix.core.model.YearRange
 import com.pokerlanka.mixflix.core.model.SearchType
 import com.pokerlanka.mixflix.ui.theme.DarkSurface
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
-import java.util.Locale
 
 @Composable
 private fun yearLabel(range: YearRange): String {
@@ -51,11 +52,9 @@ private fun yearLabel(range: YearRange): String {
     }
 }
 
-private fun countryName(code: String): String = Locale("", code).displayCountry
-
 /**
  * Filters under the search box. Row 1: type. Row 2: category, year, rating.
- * Row 3: sort, country, and network (series only).
+ * Row 3: sort, original language, and network (series only).
  * Only the choices [provider] can answer are offered.
  */
 @Composable
@@ -143,12 +142,12 @@ fun SearchFilterBar(
             }
             item {
                 DropdownFilter(
-                    label = filters.country?.let { countryName(it) } ?: stringResource(R.string.search_filter_country),
-                    selected = filters.country != null,
-                    options = listOf<String?>(null) + provider.countries.sortedBy { countryName(it) },
-                    optionLabel = { it?.let { c -> countryName(c) } ?: stringResource(R.string.search_filter_any_country) },
-                    isChosen = { it == filters.country },
-                    onPick = { onChange(filters.copy(country = it)) }
+                    label = filters.language?.let { languageName(it) } ?: stringResource(R.string.search_filter_language),
+                    selected = filters.language != null,
+                    options = listOf<String?>(null) + SEARCH_LANGUAGES.sortedBy { languageName(it) },
+                    optionLabel = { it?.let { l -> languageName(l) } ?: stringResource(R.string.search_filter_any_language) },
+                    isChosen = { it == filters.language },
+                    onPick = { onChange(filters.copy(language = it)) }
                 )
             }
             if (filters.type != SearchType.MOVIE && provider.networks.isNotEmpty()) {

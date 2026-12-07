@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.util.Locale
 
 class SearchFiltersTest {
 
@@ -35,7 +36,7 @@ class SearchFiltersTest {
             category = SearchCategory.ACTION,
             minRating = 3,
             sort = SearchSort.MOST_VOTED,
-            country = "LK",
+            language = "si",
             network = SearchNetwork.AMC
         )
 
@@ -45,19 +46,19 @@ class SearchFiltersTest {
         // YTS answers every rating from 1+: total pages fall 2037 → 2012 → 1963 → 1843 for any, 1+, 3+, 4+.
         assertEquals(3, yts.minRating)
         assertEquals(SearchSort.POPULAR, yts.sort)
-        assertNull(yts.country)
+        assertEquals("si", yts.language)
         assertNull(yts.network)
     }
 
     @Test
     fun switchingToTmdbDropsYtsOnlyChoices() {
-        val yts = SearchFilters(category = SearchCategory.XXX, minRating = 7, country = "SE", network = SearchNetwork.NETFLIX)
+        val yts = SearchFilters(category = SearchCategory.XXX, minRating = 7, language = "ja", network = SearchNetwork.NETFLIX)
 
         val tmdb = yts.sanitizedFor(SearchProvider.TMDB)
 
         assertNull(tmdb.category)
         assertEquals(7, tmdb.minRating)
-        assertNull(tmdb.country)
+        assertEquals("ja", tmdb.language)
         assertEquals(SearchNetwork.NETFLIX, tmdb.network)
     }
 
@@ -73,10 +74,32 @@ class SearchFiltersTest {
     }
 
     @Test
-    fun ytsCountriesAreSentByName() {
-        assertEquals("United States", YTS_COUNTRIES["US"])
-        assertTrue(SearchProvider.YTS.countries.all { it.length == 2 && it == it.uppercase() })
-        assertFalse("LK" in SearchProvider.YTS.countries)
+    fun languagesHaveNames() {
+        assertEquals("Japanese", languageName("ja", Locale.ENGLISH))
+        assertEquals("Sinhala", languageName("si", Locale.ENGLISH))
+        // TMDB's "cn" is Cantonese, not a language code of its own.
+        assertEquals("Cantonese", languageName("cn", Locale.ENGLISH))
+        assertEquals("XQ", languageName("xq", Locale.ENGLISH))
+        assertEquals(SEARCH_LANGUAGES.size, SEARCH_LANGUAGES.toSet().size)
+    }
+
+    @Test
+    fun aTmdbTextSearchKeepsOnlyTheChosenLanguage() {
+        fun item(lang: String) = MediaItem(1, "Ring", "", null, null, "1998", 7.0, MediaType.MOVIE, originalLanguage = lang)
+        val filters = SearchFilters(language = "ja")
+        assertTrue(filters.matches(item("ja")))
+        assertFalse(filters.matches(item("en")))
+    }
+
+    @Test
+    fun theTenYearsBeforeTheLastFiveDoNotShareAYearWithThem() {
+        // Last year sits inside the last five on purpose; the ten years before them, and
+        // "before" that, each start where the next range ends.
+        val (fiveFrom, _) = YearRange.LAST_FIVE.bounds(now = 2026)
+        val (tenFrom, tenTo) = YearRange.LAST_TEN.bounds(now = 2026)
+        val (_, olderTo) = YearRange.OLDER.bounds(now = 2026)
+        assertEquals(fiveFrom!! - 1, tenTo)
+        assertEquals(tenFrom!! - 1, olderTo)
     }
 
     @Test
@@ -84,15 +107,17 @@ class SearchFiltersTest {
         assertEquals("2026", YearRange.THIS_YEAR.ytsValue(now = 2026))
         assertEquals("2025", YearRange.LAST_YEAR.ytsValue(now = 2026))
         assertEquals("2020-2025", YearRange.LAST_FIVE.ytsValue(now = 2026))
-        assertEquals("2010-2020", YearRange.LAST_TEN.ytsValue(now = 2026))
+        assertEquals("2010-2019", YearRange.LAST_TEN.ytsValue(now = 2026))
         assertEquals("1900-2009", YearRange.OLDER.ytsValue(now = 2026))
     }
 
     @Test
     fun ytsAppliesEveryFilterToTextSearches() {
-        val filters = SearchFilters(country = "US", network = SearchNetwork.NETFLIX)
+        val filters = SearchFilters(language = "ja", network = SearchNetwork.NETFLIX)
         assertTrue(filters.hasBrowseOnlyFilters(SearchProvider.TMDB))
         assertFalse(filters.hasBrowseOnlyFilters(SearchProvider.YTS))
+        // A language is checked on TMDB text results too.
+        assertFalse(SearchFilters(language = "ja").hasBrowseOnlyFilters(SearchProvider.TMDB))
     }
 
     @Test
@@ -101,5 +126,6 @@ class SearchFiltersTest {
         assertFalse(YtsRepository.usesListSearch(SearchFilters(type = SearchType.MOVIE)))
         assertTrue(YtsRepository.usesListSearch(SearchFilters(sort = SearchSort.LATEST)))
         assertTrue(YtsRepository.usesListSearch(SearchFilters(network = SearchNetwork.NETFLIX)))
+        assertTrue(YtsRepository.usesListSearch(SearchFilters(language = "ta")))
     }
 }

@@ -6,7 +6,6 @@ import com.pokerlanka.mixflix.core.model.MediaType
 import com.pokerlanka.mixflix.core.model.SearchFilters
 import com.pokerlanka.mixflix.core.model.SearchProvider
 import com.pokerlanka.mixflix.core.model.SearchSort
-import com.pokerlanka.mixflix.core.model.YTS_COUNTRIES
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -36,7 +35,7 @@ class YtsRepository {
 
     suspend fun getTopRatedMovies(): List<MediaItem> = fetchList("$BASE_URL/movies?order_by=rating").items
 
-    suspend fun getTrendingTv(): List<MediaItem> = fetchList("$BASE_URL/series?order_by=latest").items
+    suspend fun getTrendingTv(): List<MediaItem> = fetchList("$BASE_URL/trending/series").items
 
     suspend fun getPopularTv(): List<MediaItem> = fetchList("$BASE_URL/series?order_by=downloads").items
 
@@ -104,7 +103,7 @@ class YtsRepository {
         filters.category?.ytsGenre(type)?.let { builder.addQueryParameter("genre", it) }
         filters.year?.let { builder.addQueryParameter("year", it.ytsValue()) }
         if (filters.minRating > 0) builder.addQueryParameter("rating", filters.minRating.toString())
-        filters.country?.let { YTS_COUNTRIES[it] }?.let { builder.addQueryParameter("country", it) }
+        filters.language?.let { builder.addQueryParameter("language", it) }
         if (type == MediaType.TV) filters.network?.ytsName?.let { builder.addQueryParameter("network", it) }
         val orderBy = when (filters.sort) {
             SearchSort.POPULAR, SearchSort.MOST_VOTED -> "downloads"
@@ -185,6 +184,6 @@ class YtsRepository {
          */
         fun usesListSearch(filters: SearchFilters): Boolean =
             filters.category != null || filters.year != null || filters.minRating > 0 ||
-                filters.country != null || filters.network != null || filters.sort != SearchSort.POPULAR
+                filters.language != null || filters.network != null || filters.sort != SearchSort.POPULAR
     }
 }

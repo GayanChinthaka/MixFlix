@@ -20,6 +20,7 @@ internal object YtsHtmlParser {
 
     private val ID_REGEX = Regex("""data-id="(\d+)"""")
     private val KIND_REGEX = Regex("""data-kind="(movies|series)"""")
+    private val LANG_REGEX = Regex("""data-lang="([a-z]{2,3})"""")
     private val HREF_REGEX = Regex("""<a\s+href="(https://en\.yts\.lu/[^"]+)"""")
     private val TITLE_ATTR_REGEX = Regex("""<a\s[^>]*title="([^"]+)"""")
     private val H3_REGEX = Regex("""<h3[^>]*>([^<]+)</h3>""")
@@ -79,7 +80,8 @@ internal object YtsHtmlParser {
             releaseYear = year,
             rating = RATING_REGEX.find(card)?.groupValues?.get(1)?.toDoubleOrNull() ?: 0.0,
             mediaType = if (kind == "series") MediaType.TV else MediaType.MOVIE,
-            ytsUrl = href
+            ytsUrl = href,
+            originalLanguage = LANG_REGEX.find(card)?.groupValues?.get(1).orEmpty()
         )
     }
 

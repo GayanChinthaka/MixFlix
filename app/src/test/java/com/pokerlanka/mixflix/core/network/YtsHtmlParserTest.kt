@@ -59,6 +59,7 @@ class YtsHtmlParserTest {
         assertEquals("2015", series.releaseYear)
         assertEquals(7.6, series.rating, 0.001)
         assertEquals("https://en.yts.lu/series/chicago-med-2015", series.ytsUrl)
+        assertEquals("en", series.originalLanguage)
         assertEquals("https://image.tmdb.org/t/p/w342/chicago-med-2015.jpg", series.posterUrl)
         assertEquals(MediaType.MOVIE, page.items[1].mediaType)
         assertTrue(page.hasNext)

@@ -70,7 +70,7 @@ interface TmdbApi {
         @Query("primary_release_date.lte") movieTo: String? = null,
         @Query("first_air_date.gte") tvFrom: String? = null,
         @Query("first_air_date.lte") tvTo: String? = null,
-        @Query("with_origin_country") originCountry: String? = null,
+        @Query("with_original_language") originalLanguage: String? = null,
         @Query("with_networks") networkId: Int? = null,
         @Query("vote_average.gte") minRating: Int? = null,
         // Without a minimum, titles with two votes of 10 fill the top of rating filters.
@@ -123,7 +123,8 @@ data class TmdbMediaDto(
     @SerializedName("vote_average") val voteAverage: Double = 0.0,
     @SerializedName("vote_count") val voteCount: Int = 0,
     @SerializedName("media_type") val mediaType: String? = null,
-    @SerializedName("genre_ids") val genreIds: List<Int> = emptyList()
+    @SerializedName("genre_ids") val genreIds: List<Int> = emptyList(),
+    @SerializedName("original_language") val originalLanguage: String? = null
 )
 
 data class TmdbGenreDto(val id: Int, val name: String)
@@ -147,7 +148,8 @@ data class TmdbDetailsDto(
     val runtime: Int? = null,
     @SerializedName("episode_run_time") val episodeRunTime: List<Int>? = null,
     val genres: List<TmdbGenreDto> = emptyList(),
-    val seasons: List<TmdbSeasonSummaryDto>? = null
+    val seasons: List<TmdbSeasonSummaryDto>? = null,
+    @SerializedName("original_language") val originalLanguage: String? = null
 )
 
 data class TmdbEpisodeDto(
@@ -319,7 +321,7 @@ class TmdbRepository(
                     movieTo = to.takeIf { isMovie },
                     tvFrom = from.takeIf { !isMovie },
                     tvTo = to.takeIf { !isMovie },
-                    originCountry = filters.country,
+                    originalLanguage = filters.language,
                     networkId = filters.network?.tmdbId.takeIf { !isMovie },
                     minRating = filters.minRating.takeIf { it > 0 },
                     minVotes = DISCOVER_MIN_VOTES.takeIf { needsVotes },
@@ -356,6 +358,7 @@ class TmdbRepository(
             genres = dto.genres.map { it.name },
             mediaType = type,
             releaseDate = (dto.releaseDate ?: dto.firstAirDate).orEmpty(),
+            originalLanguage = dto.originalLanguage.orEmpty(),
             seasons = dto.seasons.orEmpty()
                 .filter { it.seasonNumber > 0 }
                 .map { SeasonSummary(it.seasonNumber, it.name ?: "Season ${it.seasonNumber}", it.episodeCount) }
@@ -393,7 +396,8 @@ class TmdbRepository(
             mediaType = defaultType,
             genreIds = genreIds,
             releaseDate = (releaseDate ?: firstAirDate).orEmpty(),
-            voteCount = voteCount
+            voteCount = voteCount,
+            originalLanguage = originalLanguage.orEmpty()
         )
     }
 }

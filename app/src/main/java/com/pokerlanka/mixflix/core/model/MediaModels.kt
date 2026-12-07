@@ -18,7 +18,9 @@ data class MediaItem(
     /** First release (movie) or first air date (series), "yyyy-MM-dd"; empty if unknown. */
     val releaseDate: String = "",
     val voteCount: Int = 0,
-    val ytsUrl: String? = null
+    val ytsUrl: String? = null,
+    /** Original language, ISO 639-1 as TMDB writes it ("ja"; "cn" is Cantonese); empty if unknown. */
+    val originalLanguage: String = ""
 )
 
 /** One page of search or browse results, and whether the source has another page after it. */
@@ -56,7 +58,9 @@ data class MediaDetails(
     val genres: List<String>,
     val mediaType: MediaType,
     val seasons: List<SeasonSummary> = emptyList(),
-    val releaseDate: String = ""
+    val releaseDate: String = "",
+    /** Original language, ISO 639-1; empty if unknown. */
+    val originalLanguage: String = ""
 )
 
 enum class SourceProvider(val displayName: String, val baseUrl: String) {

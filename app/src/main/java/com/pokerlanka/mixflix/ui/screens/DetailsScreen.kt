@@ -58,6 +58,7 @@ import com.pokerlanka.mixflix.core.database.WatchHistoryEntity
 import com.pokerlanka.mixflix.core.model.Episode
 import com.pokerlanka.mixflix.core.model.MediaDetails
 import com.pokerlanka.mixflix.core.model.MediaType
+import com.pokerlanka.mixflix.core.model.languageName
 import com.pokerlanka.mixflix.ui.theme.DarkBackground
 import com.pokerlanka.mixflix.ui.theme.DarkSurface
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
@@ -163,6 +164,7 @@ fun DetailsScreen(
                             else if (details.releaseYear.isNotBlank()) add(details.releaseYear)
                             if (details.rating > 0) add("★ ${String.format("%.1f", details.rating)}")
                             details.runtimeMinutes?.let { add("${it}m") }
+                            if (details.originalLanguage.isNotBlank()) add(languageName(details.originalLanguage))
                             if (details.genres.isNotEmpty()) add(details.genres.take(3).joinToString(" • "))
                         }
                         Text(

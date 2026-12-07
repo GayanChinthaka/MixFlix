@@ -15,8 +15,6 @@
 # Phone <-> TV remote messages:
 -keep class com.pokerlanka.mixflix.core.remote.RemoteCommand { *; }
 -keep class com.pokerlanka.mixflix.core.remote.RemoteResponse { *; }
-# Custom sites saved in settings as JSON:
--keep class com.pokerlanka.mixflix.core.model.CustomSiteConfig { *; }
 # Anonymous TypeToken subclasses (object : TypeToken<List<...>>() {}):
 -keep,allowobfuscation,allowshrinking class com.google.gson.reflect.TypeToken
 -keep,allowobfuscation,allowshrinking class * extends com.google.gson.reflect.TypeToken
