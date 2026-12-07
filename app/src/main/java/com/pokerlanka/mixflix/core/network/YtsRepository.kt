@@ -54,7 +54,7 @@ class YtsRepository {
             .build()
             .toString()
         val types = filters.mediaTypes(SearchProvider.YTS)
-        val items = fetchList(url).items.filter { it.mediaType in types }
+        val items = fetchList(url).items.filter { it.mediaType in types && filters.allowsRelease(it) }
         return MediaPage(sortByMatch(items, q), hasMore = false)
     }
 
@@ -64,7 +64,9 @@ class YtsRepository {
         val pages = filters.mediaTypes(SearchProvider.YTS).map { type ->
             async { fetchList(buildBrowseUrl(type, filters, page, keyword)) }
         }.awaitAll()
+        // YTS has no release filter: a title from a later year is left out here.
         val items = interleave(pages.map { it.items }).distinctBy { "${it.mediaType}_${it.id}" }
+            .filter { filters.allowsRelease(it) }
         MediaPage(
             items = if (!keyword.isNullOrBlank() && filters.sort == SearchSort.POPULAR) sortByMatch(items, keyword) else items,
             hasMore = pages.any { it.hasNext }

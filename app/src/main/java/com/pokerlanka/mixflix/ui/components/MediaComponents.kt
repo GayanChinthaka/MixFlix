@@ -103,14 +103,19 @@ fun MediaPosterCard(
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
         ) {
-            Box(modifier = Modifier.fillMaxSize()) {
+            androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                 // No poster on TMDB, or it failed to load: show the title instead of an empty grey box.
                 var imageFailed by remember(item.posterUrl) { mutableStateOf(false) }
-                if (item.posterUrl.isNullOrBlank() || imageFailed) {
+                // Download the poster at the size this card is drawn, not larger.
+                val widthPx = constraints.maxWidth
+                val posterUrl = remember(item.posterUrl, widthPx) {
+                    item.posterUrl?.let { com.pokerlanka.mixflix.core.util.TmdbImages.posterForWidth(it, widthPx) }
+                }
+                if (posterUrl.isNullOrBlank() || imageFailed) {
                     PosterFallback(title = item.title, showIcon = imageFailed)
                 } else {
                     AsyncImage(
-                        model = item.posterUrl,
+                        model = posterUrl,
                         contentDescription = item.title,
                         contentScale = ContentScale.Crop,
                         onError = { imageFailed = true },

@@ -1,46 +1,75 @@
 package com.pokerlanka.mixflix.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsFocusedAsState
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ArrowDropDown
+import androidx.compose.material.icons.automirrored.outlined.Sort
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Category
+import androidx.compose.material.icons.outlined.EventAvailable
+import androidx.compose.material.icons.outlined.GridView
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.LiveTv
+import androidx.compose.material.icons.outlined.Movie
+import androidx.compose.material.icons.outlined.StarOutline
+import androidx.compose.material.icons.outlined.Tv
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.model.SEARCH_LANGUAGES
-import com.pokerlanka.mixflix.core.model.SearchFilters
-import com.pokerlanka.mixflix.core.model.languageName
 import com.pokerlanka.mixflix.core.model.SearchCategory
+import com.pokerlanka.mixflix.core.model.SearchFilters
 import com.pokerlanka.mixflix.core.model.SearchNetwork
 import com.pokerlanka.mixflix.core.model.SearchProvider
 import com.pokerlanka.mixflix.core.model.SearchSort
-import com.pokerlanka.mixflix.core.model.YearRange
 import com.pokerlanka.mixflix.core.model.SearchType
+import com.pokerlanka.mixflix.core.model.YearRange
+import com.pokerlanka.mixflix.core.model.languageName
 import com.pokerlanka.mixflix.ui.theme.DarkSurface
+import com.pokerlanka.mixflix.ui.theme.DarkSurfaceVariant
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
+
+private val ChipBorder = Color(0xFF34343F)
+private val ChosenTint = MoviepireRed.copy(alpha = 0.16f)
+private val ChosenAccent = Color(0xFFFF5A62)
 
 @Composable
 private fun yearLabel(range: YearRange): String {
@@ -52,10 +81,21 @@ private fun yearLabel(range: YearRange): String {
     }
 }
 
+private val SearchType.icon: ImageVector
+    get() = when (this) {
+        SearchType.ALL -> Icons.Outlined.GridView
+        SearchType.MOVIE -> Icons.Outlined.Movie
+        SearchType.TV -> Icons.Outlined.Tv
+    }
+
 /**
- * Filters under the search box. Row 1: type. Row 2: category, year, rating.
- * Row 3: sort, original language, and network (series only).
- * Only the choices [provider] can answer are offered.
+ * Filters under the search box. Row 1: type. Row 2: category, year, rating. Row 3: sort,
+ * original language, and network (series only). Row 4: Released only, and Clear all once
+ * anything is chosen. Clear all sits in its own row, so on narrow phones it never pushes
+ * the type chips off the screen. Only the choices [provider] can answer are offered.
+ *
+ * A chosen filter is outlined in red, shows its value, and has an × that clears just that
+ * filter. On TV, where the × cannot take focus, "Any" at the top of each list does the same.
  */
 @Composable
 fun SearchFilterBar(
@@ -67,13 +107,15 @@ fun SearchFilterBar(
     // Only categories that exist for the chosen type (and network) here: Film-Noir with
     // TV Series, for example, could only ever find nothing.
     val categoryOptions = provider.categories.filter { filters.copy(category = it).mediaTypes(provider).isNotEmpty() }
-    Column(modifier = modifier) {
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         FilterRow {
             items(SearchType.entries.size) { i ->
                 val type = SearchType.entries[i]
                 FilterPill(
                     label = stringResource(type.labelRes),
+                    icon = type.icon,
                     selected = filters.type == type,
+                    solid = true,
                     onClick = {
                         // Networks are for series; picking Movies drops a chosen network. A
                         // category the new type does not have is dropped too.
@@ -82,22 +124,14 @@ fun SearchFilterBar(
                     }
                 )
             }
-            if (filters.isActive) {
-                item {
-                    FilterPill(
-                        label = stringResource(R.string.search_filter_clear),
-                        selected = false,
-                        leading = { Icon(Icons.Default.Close, null, modifier = Modifier.size(16.dp)) },
-                        onClick = { onChange(SearchFilters()) }
-                    )
-                }
-            }
         }
         FilterRow {
             item {
                 DropdownFilter(
-                    label = filters.category?.let { stringResource(it.labelRes) } ?: stringResource(R.string.search_filter_genre),
-                    selected = filters.category != null,
+                    icon = Icons.Outlined.Category,
+                    name = stringResource(R.string.search_filter_genre),
+                    value = filters.category?.let { stringResource(it.labelRes) },
+                    onClear = { onChange(filters.copy(category = null)) },
                     options = listOf<SearchCategory?>(null) + categoryOptions,
                     optionLabel = { it?.let { c -> stringResource(c.labelRes) } ?: stringResource(R.string.search_filter_any_genre) },
                     isChosen = { it == filters.category },
@@ -106,8 +140,10 @@ fun SearchFilterBar(
             }
             item {
                 DropdownFilter(
-                    label = filters.year?.let { yearLabel(it) } ?: stringResource(R.string.search_filter_year),
-                    selected = filters.year != null,
+                    icon = Icons.Outlined.CalendarMonth,
+                    name = stringResource(R.string.search_filter_year),
+                    value = filters.year?.let { yearLabel(it) },
+                    onClear = { onChange(filters.copy(year = null)) },
                     options = listOf<YearRange?>(null) + YearRange.entries,
                     optionLabel = { it?.let { y -> yearLabel(y) } ?: stringResource(R.string.search_filter_any_year) },
                     isChosen = { it == filters.year },
@@ -116,9 +152,10 @@ fun SearchFilterBar(
             }
             item {
                 DropdownFilter(
-                    label = if (filters.minRating > 0) stringResource(R.string.search_filter_rating_value, filters.minRating)
-                    else stringResource(R.string.search_filter_rating),
-                    selected = filters.minRating > 0,
+                    icon = Icons.Outlined.StarOutline,
+                    name = stringResource(R.string.search_filter_rating),
+                    value = if (filters.minRating > 0) stringResource(R.string.search_filter_rating_value, filters.minRating) else null,
+                    onClear = { onChange(filters.copy(minRating = 0)) },
                     options = provider.ratingOptions,
                     optionLabel = {
                         if (it == 0) stringResource(R.string.search_filter_any_rating)
@@ -131,9 +168,12 @@ fun SearchFilterBar(
         }
         FilterRow {
             item {
+                val sortLabel = stringResource(R.string.search_sort_value, stringResource(filters.sort.labelRes))
                 DropdownFilter(
-                    label = stringResource(R.string.search_sort_value, stringResource(filters.sort.labelRes)),
-                    selected = filters.sort != SearchSort.POPULAR,
+                    icon = Icons.AutoMirrored.Outlined.Sort,
+                    name = sortLabel,
+                    value = sortLabel.takeIf { filters.sort != SearchSort.POPULAR },
+                    onClear = { onChange(filters.copy(sort = SearchSort.POPULAR)) },
                     options = provider.sorts,
                     optionLabel = { stringResource(it.labelRes) },
                     isChosen = { it == filters.sort },
@@ -142,8 +182,10 @@ fun SearchFilterBar(
             }
             item {
                 DropdownFilter(
-                    label = filters.language?.let { languageName(it) } ?: stringResource(R.string.search_filter_language),
-                    selected = filters.language != null,
+                    icon = Icons.Outlined.Language,
+                    name = stringResource(R.string.search_filter_language),
+                    value = filters.language?.let { languageName(it) },
+                    onClear = { onChange(filters.copy(language = null)) },
                     options = listOf<String?>(null) + SEARCH_LANGUAGES.sortedBy { languageName(it) },
                     optionLabel = { it?.let { l -> languageName(l) } ?: stringResource(R.string.search_filter_any_language) },
                     isChosen = { it == filters.language },
@@ -153,8 +195,10 @@ fun SearchFilterBar(
             if (filters.type != SearchType.MOVIE && provider.networks.isNotEmpty()) {
                 item {
                     DropdownFilter(
-                        label = filters.network?.displayName ?: stringResource(R.string.search_filter_network),
-                        selected = filters.network != null,
+                        icon = Icons.Outlined.LiveTv,
+                        name = stringResource(R.string.search_filter_network),
+                        value = filters.network?.displayName,
+                        onClear = { onChange(filters.copy(network = null)) },
                         options = listOf<SearchNetwork?>(null) + provider.networks,
                         optionLabel = { it?.displayName ?: stringResource(R.string.search_filter_any_network) },
                         isChosen = { it == filters.network },
@@ -167,11 +211,36 @@ fun SearchFilterBar(
                 }
             }
         }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(vertical = 2.dp)
+        ) {
+            FilterPill(
+                label = stringResource(R.string.search_filter_released_only),
+                icon = Icons.Outlined.EventAvailable,
+                selected = filters.releasedOnly,
+                onClick = { onChange(filters.copy(releasedOnly = !filters.releasedOnly)) }
+            )
+            Spacer(Modifier.weight(1f))
+            if (filters.isActive) {
+                Spacer(Modifier.width(8.dp))
+                FilterPill(
+                    label = stringResource(R.string.search_filter_clear_all, filters.activeCount),
+                    icon = Icons.Default.Close,
+                    selected = false,
+                    labelColor = ChosenAccent,
+                    iconColor = ChosenAccent,
+                    onClick = { onChange(SearchFilters()) }
+                )
+            }
+        }
     }
 }
 
 @Composable
-private fun FilterRow(content: androidx.compose.foundation.lazy.LazyListScope.() -> Unit) {
+private fun FilterRow(content: LazyListScope.() -> Unit) {
     LazyRow(
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(vertical = 2.dp),
@@ -179,12 +248,19 @@ private fun FilterRow(content: androidx.compose.foundation.lazy.LazyListScope.()
     )
 }
 
+/**
+ * One chip. [solid] chips (the type) fill red when chosen; filter chips get a red outline
+ * and tint, so several chosen filters stay easy on the eye.
+ */
 @Composable
 private fun FilterPill(
     label: String,
     selected: Boolean,
     onClick: () -> Unit,
-    leading: (@Composable () -> Unit)? = null,
+    icon: ImageVector? = null,
+    solid: Boolean = false,
+    labelColor: Color = Color.LightGray,
+    iconColor: Color = Color.Gray,
     trailing: (@Composable () -> Unit)? = null
 ) {
     // On TV the focused chip needs a clear outline; the default focus tint is hard to see.
@@ -194,29 +270,41 @@ private fun FilterPill(
         selected = selected,
         onClick = onClick,
         interactionSource = interaction,
+        shape = RoundedCornerShape(50),
         border = if (focused) BorderStroke(2.dp, Color.White)
-        else FilterChipDefaults.filterChipBorder(enabled = true, selected = selected),
-        label = { Text(label) },
-        leadingIcon = leading ?: if (selected) {
-            { Icon(Icons.Default.Check, null, modifier = Modifier.size(16.dp)) }
-        } else null,
+        else FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = selected,
+            borderColor = ChipBorder,
+            selectedBorderColor = if (solid) MoviepireRed else ChosenAccent,
+            borderWidth = 1.dp,
+            selectedBorderWidth = 1.dp
+        ),
+        label = { Text(label, maxLines = 1, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
+        leadingIcon = icon?.let { { Icon(it, contentDescription = null, modifier = Modifier.size(16.dp)) } },
         trailingIcon = trailing,
         colors = FilterChipDefaults.filterChipColors(
             containerColor = DarkSurface,
-            labelColor = Color.LightGray,
-            iconColor = Color.LightGray,
-            selectedContainerColor = MoviepireRed,
+            labelColor = labelColor,
+            iconColor = iconColor,
+            selectedContainerColor = if (solid) MoviepireRed else ChosenTint,
             selectedLabelColor = Color.White,
-            selectedLeadingIconColor = Color.White,
+            selectedLeadingIconColor = if (solid) Color.White else ChosenAccent,
             selectedTrailingIconColor = Color.White
         )
     )
 }
 
+/**
+ * A chip that opens a list. With nothing chosen it shows [name] and an arrow; with [value]
+ * chosen it shows the value and an × that calls [onClear].
+ */
 @Composable
 private fun <T> DropdownFilter(
-    label: String,
-    selected: Boolean,
+    icon: ImageVector,
+    name: String,
+    value: String?,
+    onClear: () -> Unit,
     options: List<T>,
     optionLabel: @Composable (T) -> String,
     isChosen: (T) -> Boolean,
@@ -225,22 +313,52 @@ private fun <T> DropdownFilter(
     var open by remember { mutableStateOf(false) }
     Box {
         FilterPill(
-            label = label,
-            selected = selected,
-            trailing = { Icon(Icons.Default.ArrowDropDown, null, modifier = Modifier.size(18.dp)) },
-            onClick = { open = true }
+            label = value ?: name,
+            icon = icon,
+            selected = value != null,
+            onClick = { open = true },
+            trailing = {
+                if (value != null) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .clickable(onClick = onClear)
+                    ) {
+                        Icon(
+                            Icons.Default.Close,
+                            contentDescription = stringResource(R.string.search_filter_clear_one, value),
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                } else {
+                    Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(18.dp))
+                }
+            }
         )
         DropdownMenu(
             expanded = open,
             onDismissRequest = { open = false },
-            modifier = Modifier.heightIn(max = 360.dp)
+            shape = RoundedCornerShape(14.dp),
+            containerColor = DarkSurfaceVariant,
+            modifier = Modifier.heightIn(max = 380.dp)
         ) {
             options.forEach { option ->
+                val chosen = isChosen(option)
                 DropdownMenuItem(
-                    text = { Text(optionLabel(option)) },
-                    trailingIcon = if (isChosen(option)) {
-                        { Icon(Icons.Default.Check, null, tint = MoviepireRed) }
+                    text = {
+                        Text(
+                            optionLabel(option),
+                            fontWeight = if (chosen) FontWeight.SemiBold else FontWeight.Normal
+                        )
+                    },
+                    trailingIcon = if (chosen) {
+                        { Icon(Icons.Default.Check, contentDescription = null, tint = ChosenAccent) }
                     } else null,
+                    colors = MenuDefaults.itemColors(
+                        textColor = if (chosen) ChosenAccent else Color.White
+                    ),
                     onClick = {
                         open = false
                         onPick(option)

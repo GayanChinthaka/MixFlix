@@ -74,6 +74,22 @@ class SearchFiltersTest {
     }
 
     @Test
+    fun releasedOnlyLeavesOutTitlesNotOutYet() {
+        fun movie(date: String, year: String = date.take(4)) =
+            MediaItem(1, "X", "", null, null, year, 7.0, MediaType.MOVIE, releaseDate = date)
+        val today = "2026-12-07"
+        val on = SearchFilters(releasedOnly = true)
+        assertTrue(on.allowsRelease(movie("2026-12-01"), today))
+        assertFalse(on.allowsRelease(movie("2026-12-16"), today))
+        // YTS titles carry only a year.
+        assertTrue(on.allowsRelease(movie(date = "", year = "2026"), today))
+        assertFalse(on.allowsRelease(movie(date = "", year = "2027"), today))
+        // Off: everything stays.
+        assertTrue(SearchFilters().allowsRelease(movie("2026-12-16"), today))
+        assertEquals(1, on.activeCount)
+    }
+
+    @Test
     fun languagesHaveNames() {
         assertEquals("Japanese", languageName("ja", Locale.ENGLISH))
         assertEquals("Sinhala", languageName("si", Locale.ENGLISH))

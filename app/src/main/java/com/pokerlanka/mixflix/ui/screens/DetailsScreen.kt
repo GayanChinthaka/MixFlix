@@ -2,6 +2,7 @@ package com.pokerlanka.mixflix.ui.screens
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -27,6 +28,11 @@ import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
+import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.Event
+import androidx.compose.material.icons.outlined.Language
+import androidx.compose.material.icons.outlined.Schedule
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -159,20 +165,8 @@ fun DetailsScreen(
                         val firstEpLabel = firstEp?.let {
                             stringResource(R.string.season_episode_title, state.selectedSeason, it.episodeNumber, it.name)
                         }
-                        val metaParts = buildList {
-                            if (isUpcoming) add(comingLabel)
-                            else if (details.releaseYear.isNotBlank()) add(details.releaseYear)
-                            if (details.rating > 0) add("★ ${String.format("%.1f", details.rating)}")
-                            details.runtimeMinutes?.let { add("${it}m") }
-                            if (details.originalLanguage.isNotBlank()) add(languageName(details.originalLanguage))
-                            if (details.genres.isNotEmpty()) add(details.genres.take(3).joinToString(" • "))
-                        }
-                        Text(
-                            text = metaParts.joinToString("   "),
-                            color = Color.LightGray,
-                            fontSize = 13.sp
-                        )
-                        Spacer(Modifier.height(14.dp))
+                        DetailsMeta(details = details, comingLabel = comingLabel.takeIf { isUpcoming })
+                        Spacer(Modifier.height(16.dp))
 
                         val canResume = savedHistory != null && savedHistory.positionMs > 2_000L
                         val targetSeason = if (canResume && details.mediaType == MediaType.TV) savedHistory!!.seasonNumber else state.selectedSeason
@@ -433,3 +427,77 @@ private fun EpisodeRow(
         }
     }
 }
+
+private val RatingGold = Color(0xFFFFD54F)
+
+/**
+ * Year, rating, running time and language on one line, split by thin bars; the genres on
+ * the next line as tags, so a language is never read as one of the genres.
+ */
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun DetailsMeta(details: MediaDetails, comingLabel: String?) {
+    val runtime = details.runtimeMinutes?.takeIf { it > 0 }?.let { minutes ->
+        if (minutes >= 60) stringResource(R.string.runtime_hours_minutes, minutes / 60, minutes % 60)
+        else stringResource(R.string.runtime_minutes, minutes)
+    }
+    val facts = buildList {
+        when {
+            comingLabel != null -> add(MetaFact(comingLabel, Icons.Outlined.Event))
+            details.releaseYear.isNotBlank() -> add(MetaFact(details.releaseYear, Icons.Outlined.CalendarMonth))
+        }
+        if (details.rating > 0) {
+            add(MetaFact(String.format(java.util.Locale.US, "%.1f", details.rating), Icons.Filled.Star, RatingGold, RatingGold))
+        }
+        runtime?.let { add(MetaFact(it, Icons.Outlined.Schedule)) }
+        if (details.originalLanguage.isNotBlank()) add(MetaFact(languageName(details.originalLanguage), Icons.Outlined.Language))
+    }
+    androidx.compose.foundation.layout.FlowRow(
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        facts.forEachIndexed { index, fact ->
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (index > 0) {
+                    Box(
+                        Modifier
+                            .padding(horizontal = 10.dp)
+                            .width(1.dp)
+                            .height(14.dp)
+                            .background(Color.White.copy(alpha = 0.22f))
+                    )
+                }
+                Icon(fact.icon, contentDescription = null, tint = fact.iconTint, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(5.dp))
+                Text(fact.text, color = fact.textColor, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+            }
+        }
+    }
+    if (details.genres.isNotEmpty()) {
+        Spacer(Modifier.height(10.dp))
+        androidx.compose.foundation.layout.FlowRow(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            details.genres.take(4).forEach { genre ->
+                Text(
+                    text = genre,
+                    color = Color(0xFFD0D0D8),
+                    fontSize = 12.sp,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(Color.White.copy(alpha = 0.07f))
+                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(50))
+                        .padding(horizontal = 10.dp, vertical = 4.dp)
+                )
+            }
+        }
+    }
+}
+
+private data class MetaFact(
+    val text: String,
+    val icon: androidx.compose.ui.graphics.vector.ImageVector,
+    val iconTint: Color = Color.Gray,
+    val textColor: Color = Color(0xFFD8D8DE)
+)
+

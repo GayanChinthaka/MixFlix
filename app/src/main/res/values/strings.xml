@@ -122,8 +122,12 @@
     <string name="search_filter_rating">Rating</string>
     <string name="search_filter_any_rating">Any rating</string>
     <string name="search_filter_rating_value">%1$d+</string>
-    <string name="search_filter_clear">Clear</string>
+    <string name="search_filter_clear_all">Clear all (%1$d)</string>
+    <string name="search_filter_released_only">Released only</string>
+    <string name="search_filter_clear_one">Clear %1$s</string>
     <string name="search_no_filter_results">No titles match these filters.</string>
+    <string name="runtime_hours_minutes">%1$dh %2$dm</string>
+    <string name="runtime_minutes">%1$dm</string>
     <string name="search_load_more_failed">Could not load more results.</string>
     <string name="search_year_range">%1$d – %2$d</string>
     <string name="search_year_before">Before %1$d</string>

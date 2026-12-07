@@ -301,10 +301,12 @@ class TmdbRepository(
     /** Browse without search text. With both types allowed, movies and series are interleaved. */
     suspend fun discover(filters: SearchFilters, page: Int = 1): MediaPage = coroutineScope {
         val (fromYear, toYear) = filters.year?.bounds() ?: (null to null)
-        // "Latest" would otherwise open with films that are not out yet.
-        val latestCap = if (filters.sort == SearchSort.LATEST && toYear == null) java.time.LocalDate.now().toString() else null
+        // Released only, and "Latest" (which would otherwise open with films that are not
+        // out yet), stop at today.
+        val capAtToday = filters.releasedOnly || (filters.sort == SearchSort.LATEST && toYear == null)
+        val todayCap = java.time.LocalDate.now().toString().takeIf { capAtToday }
         val from = fromYear?.let { "$it-01-01" }
-        val to = toYear?.let { "$it-12-31" } ?: latestCap
+        val to = listOfNotNull(toYear?.let { "$it-12-31" }, todayCap).minOrNull()
         val needsVotes = filters.minRating > 0 || filters.sort == SearchSort.RATING
         val includeAdult = filters.category == SearchCategory.ADULT_RATED || filters.category == SearchCategory.XXX
         val responses = filters.mediaTypes().map { type ->

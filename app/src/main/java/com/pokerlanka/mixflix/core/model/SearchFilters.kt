@@ -265,11 +265,19 @@ data class SearchFilters(
     /** Original language, ISO 639-1, or null for any. */
     val language: String? = null,
     /** Series only. */
-    val network: SearchNetwork? = null
+    val network: SearchNetwork? = null,
+    /** Leave out titles that are not out yet. */
+    val releasedOnly: Boolean = false
 ) {
+    /** How many filters differ from the defaults; shown on Clear all. */
+    val activeCount: Int
+        get() = listOf(
+            type != SearchType.ALL, category != null, year != null, minRating > 0,
+            sort != SearchSort.POPULAR, language != null, network != null, releasedOnly
+        ).count { it }
+
     val isActive: Boolean
-        get() = type != SearchType.ALL || category != null || year != null || minRating > 0 ||
-            sort != SearchSort.POPULAR || language != null || network != null
+        get() = activeCount > 0
 
     /**
      * Filters that TMDB can only apply when browsing, so they are skipped for text searches.
@@ -310,7 +318,18 @@ data class SearchFilters(
         }
         if (minRating > 0 && item.rating < minRating) return false
         if (language != null && item.originalLanguage != language) return false
-        return true
+        return allowsRelease(item)
+    }
+
+    /**
+     * False only when [releasedOnly] is on and [item] is not out yet: a release date after
+     * [today], or, for YTS titles, which carry only a year, a later year.
+     */
+    fun allowsRelease(item: MediaItem, today: String = ReleaseDates.todayIso()): Boolean {
+        if (!releasedOnly) return true
+        if (item.releaseDate.isNotBlank()) return !ReleaseDates.isUpcoming(item.releaseDate, today)
+        val year = item.releaseYear.toIntOrNull() ?: return true
+        return year <= today.take(4).toInt()
     }
 
     /** Orders text-search results; Popular keeps TMDB's best-match order. */

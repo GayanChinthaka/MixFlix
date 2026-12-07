@@ -204,13 +204,20 @@ private fun HeroBanner(
 ) {
     val isUpcoming = remember(item.releaseDate) { ReleaseDates.isUpcoming(item.releaseDate) }
     val bannerHeight = if (isTv) 320.dp else 360.dp
-    Box(
+    androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
             .height(bannerHeight)
     ) {
+        // YTS titles have no wide backdrop, only a poster: fetch it big enough for the banner.
+        val bannerWidthPx = constraints.maxWidth
+        val image = remember(item.backdropUrl, item.posterUrl, bannerWidthPx) {
+            item.backdropUrl ?: item.posterUrl?.let {
+                com.pokerlanka.mixflix.core.util.TmdbImages.posterForWidth(it, bannerWidthPx, maxWidth = 780)
+            }
+        }
         AsyncImage(
-            model = item.backdropUrl ?: item.posterUrl,
+            model = image,
             contentDescription = item.title,
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize()
