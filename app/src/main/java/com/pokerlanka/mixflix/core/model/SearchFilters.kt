@@ -20,9 +20,9 @@ enum class SearchProvider {
     val categories: List<SearchCategory>
         get() = SearchCategory.entries.filter { it.isAvailableOn(this) }
 
-    /** 0 means any rating. YTS only filters from 5 up. */
+    /** 0 means any rating. Both answer 1+ to 9+ (YTS checked by its page counts on 2026-12-07). */
     val ratingOptions: List<Int>
-        get() = listOf(0) + (if (this == YTS) 5..9 else 1..9).toList()
+        get() = listOf(0) + (1..9).toList()
 
     /** YTS has no vote counts: Most voted would be the same list as Popular. */
     val sorts: List<SearchSort>

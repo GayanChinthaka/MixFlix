@@ -103,7 +103,7 @@ class YtsRepository {
         if (!keyword.isNullOrBlank()) builder.addQueryParameter("keyword", keyword)
         filters.category?.ytsGenre(type)?.let { builder.addQueryParameter("genre", it) }
         filters.year?.let { builder.addQueryParameter("year", it.ytsValue()) }
-        if (filters.minRating >= YTS_MIN_RATING) builder.addQueryParameter("rating", filters.minRating.toString())
+        if (filters.minRating > 0) builder.addQueryParameter("rating", filters.minRating.toString())
         filters.country?.let { YTS_COUNTRIES[it] }?.let { builder.addQueryParameter("country", it) }
         if (type == MediaType.TV) filters.network?.ytsName?.let { builder.addQueryParameter("network", it) }
         val orderBy = when (filters.sort) {
@@ -174,9 +174,6 @@ class YtsRepository {
     companion object {
         private const val BASE_URL = "https://en.yts.lu"
         private const val USER_AGENT = "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/124.0.0.0 Mobile Safari/537.36"
-
-        /** The site's rating filter starts at 5; lower choices would be ignored. */
-        private const val YTS_MIN_RATING = 5
 
         private val TMDB_ID_REGEX = Regex(
             """lightserv\\?/(?:movie|tv)\\?/(\d+)|embed\\?/(?:movie|tv)\\?/(\d+)|vidfast\.pro\\?/(?:movie|tv)\\?/(\d+)"""

@@ -42,7 +42,8 @@ class SearchFiltersTest {
         val yts = tmdb.sanitizedFor(SearchProvider.YTS)
 
         assertEquals(SearchCategory.ACTION, yts.category)
-        assertEquals(0, yts.minRating)
+        // YTS answers every rating from 1+: total pages fall 2037 → 2012 → 1963 → 1843 for any, 1+, 3+, 4+.
+        assertEquals(3, yts.minRating)
         assertEquals(SearchSort.POPULAR, yts.sort)
         assertNull(yts.country)
         assertNull(yts.network)
