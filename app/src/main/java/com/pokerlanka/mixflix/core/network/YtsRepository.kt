@@ -262,7 +262,7 @@ class YtsRepository {
 
         private val YEAR_IN_TITLE_REGEX = Regex("\\s*\\((\\d{4})\\)\\s*$")
         private val TMDB_ID_REGEX = Regex(
-            """lightserv/(?:movie|tv)/(\d+)|embed/(?:movie|tv)/(\d+)|vidfast\.pro/(?:movie|tv)/(\d+)"""
+            """lightserv\\?/(?:movie|tv)\\?/(\d+)|embed\\?/(?:movie|tv)\\?/(\d+)|vidfast\.pro\\?/(?:movie|tv)\\?/(\d+)"""
         )
         private val CARD_REGEX = Regex(
             """data-id="(\d+)"\s+data-kind="(movies|series)"[^>]*>\s*<a\s+href="(https://en\.yts\.lu/[^"]+)"[^>]*title="([^"]+)"[\s\S]{0,600}?<img\s+src="([^"]*)"(?:\s+data-fb="([^"]*)")?""",

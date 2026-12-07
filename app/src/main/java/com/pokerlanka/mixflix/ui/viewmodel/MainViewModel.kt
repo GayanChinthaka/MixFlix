@@ -100,6 +100,7 @@ data class PlayerSessionState(
 
 private const val PAIRING_TIMEOUT_MS = 10_000L
 private const val TV_CHANNEL_PUBLISH_DEBOUNCE_MS = 2_000L
+private const val MIN_PAGE_SIZE_FOR_PAGINATION = 15
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
@@ -339,7 +340,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 .onSuccess { items ->
                     if (useYts) rememberYtsItems(items)
                     _searchResults.value = items
-                    hasMoreSearchPages = items.isNotEmpty()
+                    hasMoreSearchPages = items.size >= MIN_PAGE_SIZE_FOR_PAGINATION
                     _searchErrorRes.value = null
                 }
                 .onFailure { err ->
@@ -372,6 +373,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     if (merged.size > existing.size) {
                         _searchResults.value = merged
                         currentSearchPage = nextPage
+                        hasMoreSearchPages = newItems.size >= MIN_PAGE_SIZE_FOR_PAGINATION
                     } else {
                         hasMoreSearchPages = false
                     }
