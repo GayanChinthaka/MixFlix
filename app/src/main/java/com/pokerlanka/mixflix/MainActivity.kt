@@ -13,7 +13,10 @@ import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
+import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.runtime.DisposableEffect
 import androidx.activity.viewModels
 import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
@@ -64,8 +67,11 @@ import com.pokerlanka.mixflix.ui.screens.HomeScreen
 import com.pokerlanka.mixflix.ui.screens.SearchScreen
 import com.pokerlanka.mixflix.ui.screens.SettingsScreen
 import com.pokerlanka.mixflix.ui.screens.WatchlistScreen
-import com.pokerlanka.mixflix.ui.theme.DarkBackground
-import com.pokerlanka.mixflix.ui.theme.DarkSurface
+import com.pokerlanka.mixflix.core.settings.ThemeMode
+import com.pokerlanka.mixflix.ui.theme.AppBackground
+import com.pokerlanka.mixflix.ui.theme.AppSurface
+import com.pokerlanka.mixflix.ui.theme.TextMuted
+import com.pokerlanka.mixflix.ui.theme.TextPrimary
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
 import com.pokerlanka.mixflix.ui.theme.MoviepireTheme
 import com.pokerlanka.mixflix.ui.viewmodel.MainViewModel
@@ -127,7 +133,24 @@ class MainActivity : ComponentActivity() {
         enableEdgeToEdge()
         if (savedInstanceState == null) deepLinkState.value = intent.toDeepLink()
         setContent {
-            MoviepireTheme {
+            val settings by viewModel.settings.collectAsState()
+            val systemDark = isSystemInDarkTheme()
+            // Android TV stays dark: TVs are watched in dim rooms and TV apps are dark.
+            val darkTheme = viewModel.isTvDevice || when (settings.themeMode) {
+                ThemeMode.SYSTEM -> systemDark
+                ThemeMode.LIGHT -> false
+                ThemeMode.DARK -> true
+            }
+            DisposableEffect(darkTheme) {
+                val style = if (darkTheme) {
+                    SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(android.graphics.Color.TRANSPARENT, android.graphics.Color.TRANSPARENT)
+                }
+                enableEdgeToEdge(statusBarStyle = style, navigationBarStyle = style)
+                onDispose {}
+            }
+            MoviepireTheme(darkTheme = darkTheme) {
                 MoviepireRoot(
                     viewModel = viewModel,
                     isInPipMode = isInPipModeState.value,
@@ -253,6 +276,8 @@ private fun MoviepireRoot(
 
     if (playerState.active) {
         BackHandler { viewModel.closePlayer() }
+        // The player is always dark, whatever theme the rest of the app uses.
+        MoviepireTheme(darkTheme = true) {
         VideoPlayerScreen(
             title = playerState.title,
             subtitleText = playerState.subtitle,
@@ -308,6 +333,7 @@ private fun MoviepireRoot(
             onRetry = { viewModel.retryPlayer() },
             onBack = { viewModel.closePlayer() }
         )
+        }
         return
     }
 
@@ -383,7 +409,7 @@ private fun MoviepireRoot(
     }
 
     val contentBody: @Composable (Modifier) -> Unit = { mod ->
-        Box(modifier = mod.background(DarkBackground)) {
+        Box(modifier = mod.background(AppBackground)) {
             when (currentTab) {
                 AppTab.HOME -> HomeScreen(
                     state = homeState,
@@ -443,6 +469,8 @@ private fun MoviepireRoot(
                     onSetDefaultSubtitleLang = { viewModel.setDefaultSubtitleLang(it) },
                     onSetPipEnabled = { viewModel.setPipEnabled(it) },
                     onSetStreamTimeoutSeconds = { viewModel.setStreamTimeoutSeconds(it) },
+                    onSetThemeMode = { viewModel.setThemeMode(it) },
+                    onSetAutoCheckUpdates = { viewModel.setAutoCheckUpdates(it) },
                     onRefreshTvs = { viewModel.phoneRemoteClient?.startDiscovery() },
                     onStopTvDiscovery = { viewModel.phoneRemoteClient?.stopDiscovery() },
                     onPairTv = { host, port, pin -> viewModel.pairWithTv(host, port, pin) },
@@ -463,13 +491,13 @@ private fun MoviepireRoot(
         Row(
             modifier = Modifier
                 .fillMaxSize()
-                .background(DarkBackground)
+                .background(AppBackground)
         ) {
             Box(
                 modifier = Modifier
                     .width(56.dp)
                     .fillMaxHeight()
-                    .background(DarkSurface),
+                    .background(AppSurface),
                 contentAlignment = Alignment.Center
             ) {
                 Column(
@@ -497,7 +525,7 @@ private fun MoviepireRoot(
                                 Icon(
                                     imageVector = tab.icon,
                                     contentDescription = stringResource(tab.labelRes),
-                                    tint = if (selected || isFocused) Color.White else Color.Gray,
+                                    tint = if (selected) Color.White else if (isFocused) TextPrimary else TextMuted,
                                     modifier = Modifier.size(24.dp)
                                 )
                             }
@@ -509,9 +537,9 @@ private fun MoviepireRoot(
         }
     } else {
         Scaffold(
-            containerColor = DarkBackground,
+            containerColor = AppBackground,
             bottomBar = {
-                Column(modifier = Modifier.background(DarkSurface)) {
+                Column(modifier = Modifier.background(AppSurface)) {
                     if (!pairedTvName.isNullOrBlank() && !tvNowPlaying.isNullOrBlank()) {
                         RemoteMiniBar(
                             tvName = pairedTvName!!,
@@ -519,7 +547,7 @@ private fun MoviepireRoot(
                             onControl = { ctrl -> viewModel.phoneRemoteClient?.sendControl(ctrl) }
                         )
                     }
-                    NavigationBar(containerColor = DarkSurface) {
+                    NavigationBar(containerColor = AppSurface) {
                         AppTab.entries.forEach { tab ->
                             NavigationBarItem(
                                 selected = currentTab == tab,
@@ -528,9 +556,9 @@ private fun MoviepireRoot(
                                 label = { Text(stringResource(tab.labelRes)) },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = MoviepireRed,
-                                    selectedTextColor = Color.White,
-                                    unselectedIconColor = Color.Gray,
-                                    unselectedTextColor = Color.Gray,
+                                    selectedTextColor = TextPrimary,
+                                    unselectedIconColor = TextMuted,
+                                    unselectedTextColor = TextMuted,
                                     indicatorColor = MoviepireRed.copy(alpha = 0.18f)
                                 )
                             )

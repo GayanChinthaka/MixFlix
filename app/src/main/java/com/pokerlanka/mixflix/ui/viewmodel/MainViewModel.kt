@@ -27,6 +27,7 @@ import com.pokerlanka.mixflix.core.remote.PlayOnTvRequest
 import com.pokerlanka.mixflix.core.remote.PhoneRemoteClient
 import com.pokerlanka.mixflix.core.remote.TvRemoteServer
 import com.pokerlanka.mixflix.core.settings.AppSettingsRepository
+import com.pokerlanka.mixflix.core.settings.ThemeMode
 import com.pokerlanka.mixflix.core.settings.UserSettings
 import com.pokerlanka.mixflix.core.updater.MixFlixUpdater
 import com.pokerlanka.mixflix.core.updater.UpdateCheckState
@@ -195,6 +196,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var lastClosedSession: PlayerSessionState? = null
 
     init {
+        viewModelScope.launch {
+            // Quietly look for a new release once per start; the Updater page shows the result.
+            if (settingsRepo.settingsFlow.first().autoCheckUpdates) checkForUpdates()
+        }
         viewModelScope.launch {
             // The provider is set from this collected value, not read from [settings]: that is
             // a separate collector and may not have the new source yet.
@@ -827,6 +832,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setPipEnabled(enabled: Boolean) = viewModelScope.launch { settingsRepo.setPipEnabled(enabled) }
+    fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { settingsRepo.setThemeMode(mode) }
+    fun setAutoCheckUpdates(enabled: Boolean) = viewModelScope.launch { settingsRepo.setAutoCheckUpdates(enabled) }
     fun setStreamTimeoutSeconds(seconds: Int) = viewModelScope.launch { settingsRepo.setStreamTimeoutSeconds(seconds) }
     fun disconnectTvClients() { tvRemoteServer?.disconnectAll() }
 
@@ -884,6 +891,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun checkForUpdates() {
+        if (_updateState.value == UpdateCheckState.Checking) return
         viewModelScope.launch {
             _updateState.value = UpdateCheckState.Checking
             _updateState.value = MixFlixUpdater.checkForUpdates()

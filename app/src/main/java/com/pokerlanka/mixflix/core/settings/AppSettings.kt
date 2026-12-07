@@ -13,12 +13,19 @@ import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "mixflix_settings")
 
+/** Light or dark look. Android TV and the video player always stay dark. */
+enum class ThemeMode { SYSTEM, LIGHT, DARK }
+
 data class UserSettings(
     val selectedSource: SourceProvider = SourceProvider.FILMPIRE,
     val defaultQuality: Int = 0, // 0 = Auto, 1080, 720, 480
     val defaultSubtitleLang: String = "si", // "si", "en", "off"
     val pipEnabled: Boolean = false,
     val streamTimeoutSeconds: Int = 15,
+    /** Dark by default: the app was dark-only before, and films look best on dark. */
+    val themeMode: ThemeMode = ThemeMode.DARK,
+    /** Look for a new release on GitHub each time the app starts. */
+    val autoCheckUpdates: Boolean = true,
     val savedTvHost: String = "",
     val savedTvPort: Int = 8765,
     val savedTvPin: String = "",
@@ -35,6 +42,8 @@ class AppSettingsRepository(private val context: Context) {
         val DEFAULT_SUBTITLE_LANG = stringPreferencesKey("default_subtitle_lang")
         val PIP_ENABLED = booleanPreferencesKey("pip_enabled")
         val STREAM_TIMEOUT_SECONDS = intPreferencesKey("stream_timeout_seconds")
+        val THEME_MODE = stringPreferencesKey("theme_mode")
+        val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
         val SAVED_TV_HOST = stringPreferencesKey("saved_tv_host")
         val SAVED_TV_PORT = intPreferencesKey("saved_tv_port")
         val SAVED_TV_PIN = stringPreferencesKey("saved_tv_pin")
@@ -53,6 +62,10 @@ class AppSettingsRepository(private val context: Context) {
             defaultSubtitleLang = prefs[Keys.DEFAULT_SUBTITLE_LANG] ?: "si",
             pipEnabled = prefs[Keys.PIP_ENABLED] ?: false,
             streamTimeoutSeconds = prefs[Keys.STREAM_TIMEOUT_SECONDS] ?: 15,
+            themeMode = prefs[Keys.THEME_MODE]
+                ?.let { name -> ThemeMode.entries.firstOrNull { it.name == name } }
+                ?: ThemeMode.DARK,
+            autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
             savedTvHost = prefs[Keys.SAVED_TV_HOST] ?: "",
             savedTvPort = prefs[Keys.SAVED_TV_PORT] ?: 8765,
             savedTvPin = prefs[Keys.SAVED_TV_PIN] ?: "",
@@ -87,6 +100,14 @@ class AppSettingsRepository(private val context: Context) {
 
     suspend fun setPipEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.PIP_ENABLED] = enabled }
+    }
+
+    suspend fun setThemeMode(mode: ThemeMode) {
+        context.dataStore.edit { it[Keys.THEME_MODE] = mode.name }
+    }
+
+    suspend fun setAutoCheckUpdates(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
     }
 
     suspend fun setStreamTimeoutSeconds(seconds: Int) {

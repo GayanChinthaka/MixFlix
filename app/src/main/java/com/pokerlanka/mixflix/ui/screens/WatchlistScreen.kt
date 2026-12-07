@@ -21,12 +21,14 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.res.stringResource
+import com.pokerlanka.mixflix.ui.theme.AppBackground
+import com.pokerlanka.mixflix.ui.theme.TextMuted
+import com.pokerlanka.mixflix.ui.theme.TextPrimary
 import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.database.WatchlistEntity
 import com.pokerlanka.mixflix.core.model.MediaItem
 import com.pokerlanka.mixflix.core.model.MediaType
 import com.pokerlanka.mixflix.ui.components.MediaPosterCard
-import com.pokerlanka.mixflix.ui.theme.DarkBackground
 
 @Composable
 fun WatchlistScreen(
@@ -37,12 +39,12 @@ fun WatchlistScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(DarkBackground)
+            .background(AppBackground)
             .padding(16.dp)
     ) {
         Text(
             text = stringResource(R.string.watchlist_title),
-            color = Color.White,
+            color = TextPrimary,
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold
         )
@@ -50,7 +52,7 @@ fun WatchlistScreen(
 
         if (items.isEmpty()) {
             Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text(stringResource(R.string.watchlist_empty), color = Color.Gray)
+                Text(stringResource(R.string.watchlist_empty), color = TextMuted)
             }
         } else {
             LazyVerticalGrid(

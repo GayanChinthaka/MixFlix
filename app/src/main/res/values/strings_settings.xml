@@ -14,6 +14,8 @@
     <string name="settings_group_content_playback">Content &amp; Playback</string>
     <string name="settings_group_devices_data">Devices &amp; Data</string>
     <string name="settings_group_app_updates">App &amp; Updates</string>
+    <string name="settings_group_appearance">Appearance</string>
+    <string name="settings_section_theme">Theme</string>
     <string name="settings_section_stream_source">Stream Source</string>
     <string name="settings_section_player">Player</string>
     <string name="settings_section_connect_device">Connect Device</string>
@@ -31,6 +33,16 @@
     <string name="settings_cache_summary">Cache: %1$s</string>
     <string name="settings_current_version">Current version: v%1$s</string>
     <string name="settings_about_summary">MixFlix • %1$s</string>
+    <string name="settings_update_ready_summary">New version %1$s is ready to download</string>
+
+    <!-- Settings: theme -->
+    <string name="settings_theme_system">System default</string>
+    <string name="settings_theme_system_desc">Follow the light or dark setting of this phone</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_light_desc">Light backgrounds, for daytime browsing</string>
+    <string name="settings_theme_dark">Dark</string>
+    <string name="settings_theme_dark_desc">Dark backgrounds, best for watching films</string>
+    <string name="settings_theme_note">The video player always stays dark, so the picture looks its best.</string>
 
     <!-- Settings: stream source -->
     <string name="settings_select_primary_source">Select Primary Source</string>
@@ -39,6 +51,12 @@
     <string name="settings_quality_1080">1080p Full HD</string>
     <string name="settings_quality_720">720p HD</string>
     <string name="settings_quality_480">480p SD</string>
+    <string name="settings_quality_auto_desc">Picks the best quality your connection can play</string>
+    <string name="settings_quality_1080_desc">Sharpest picture; needs fast internet</string>
+    <string name="settings_quality_720_desc">Good picture with less data</string>
+    <string name="settings_quality_480_desc">Uses the least data; for slow connections</string>
+    <string name="settings_subtitle_language_desc">Subtitles to turn on when a video starts</string>
+    <string name="settings_stream_timeout_tv_note">On Android TV, at least 20 seconds is used.</string>
     <string name="settings_pip_title">Picture-in-Picture (PiP)</string>
     <string name="settings_pip_enable">Enable PiP Mode</string>
     <string name="settings_pip_desc">Minimize video into a floating window when leaving the app</string>
@@ -50,6 +68,12 @@
 
     <!-- Settings: connect device (TV side) -->
     <string name="settings_pair_phone_title">Pair Your Phone with This TV</string>
+    <string name="settings_pair_step_open">Open MixFlix on your phone</string>
+    <string name="settings_pair_step_settings">Go to Settings › Connect Device</string>
+    <string name="settings_pair_step_scan">Scan this QR code, or type the code below</string>
+    <string name="settings_pair_qr_caption">Scan with your phone</string>
+    <string name="settings_pair_waiting_network">Waiting for a network connection…</string>
+    <string name="settings_pair_same_wifi">Your phone and this TV must be on the same Wi-Fi.</string>
     <string name="settings_pairing_qr_code">Pairing QR Code</string>
     <string name="settings_android_tv">Android TV</string>
     <string name="settings_pairing_code_label">6-Digit Pairing Code</string>
@@ -82,21 +106,26 @@
     <string name="settings_clear_watch_history">Clear Watch History</string>
 
     <!-- Settings: updater -->
-    <string name="settings_updates_title">MixFlix Updates</string>
-    <string name="settings_installed_version">Installed Version: v%1$s</string>
-    <string name="settings_repository">Repository: %1$s</string>
     <string name="settings_check_for_updates">Check for Updates</string>
-    <string name="settings_checking_releases">Checking GitHub Releases...</string>
-    <string name="settings_up_to_date">You are on the latest version (v%1$s).</string>
-    <string name="settings_check_again">Check Again</string>
-    <string name="settings_update_available">New Update Available: %1$s</string>
-    <string name="settings_download_apk">Download APK (%1$s)</string>
+    <string name="settings_update_checking">Checking for updates…</string>
+    <string name="settings_update_up_to_date">MixFlix is up to date</string>
+    <string name="settings_update_available_title">Update available</string>
+    <string name="settings_update_check_failed_title">Could not check for updates</string>
+    <string name="settings_update_installed">Installed: v%1$s</string>
+    <string name="settings_update_new_version">Version %1$s is available (installed: v%2$s)</string>
+    <string name="settings_update_download">Download update</string>
+    <string name="settings_update_whats_new">What\'s new in %1$s</string>
+    <string name="settings_update_published">Released %1$s</string>
+    <string name="settings_update_settings">Update settings</string>
+    <string name="settings_update_auto_check">Check for updates automatically</string>
+    <string name="settings_update_auto_check_desc">Look for a new version each time MixFlix starts</string>
+    <string name="settings_update_release_page">All releases</string>
 
     <!-- Settings: about -->
     <string name="settings_about_app_name" translatable="false">MixFlix</string>
     <string name="settings_about_version">Version %1$s (%2$d)</string>
     <string name="settings_about_developer">Developer</string>
-    <string name="settings_about_developer_name" translatable="false">Gayan Chinthaka • Pokerlanka</string>
-    <string name="settings_about_package_name">Package Name</string>
+    <string name="settings_about_company">Company</string>
     <string name="settings_about_github_repo">GitHub Repository</string>
+    <string name="settings_about_copyright" translatable="false">© 2026 Pokerlanka. All rights reserved.</string>
 </resources>

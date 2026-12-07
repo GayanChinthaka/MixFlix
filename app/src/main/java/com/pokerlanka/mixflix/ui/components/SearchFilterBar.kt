@@ -41,6 +41,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MenuDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.ReadOnlyComposable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -53,6 +54,13 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.pokerlanka.mixflix.ui.theme.AppBorder
+import com.pokerlanka.mixflix.ui.theme.AppSurface
+import com.pokerlanka.mixflix.ui.theme.AppSurfaceVariant
+import com.pokerlanka.mixflix.ui.theme.IsAppThemeDark
+import com.pokerlanka.mixflix.ui.theme.TextMuted
+import com.pokerlanka.mixflix.ui.theme.TextPrimary
+import com.pokerlanka.mixflix.ui.theme.TextSecondary
 import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.model.SEARCH_LANGUAGES
 import com.pokerlanka.mixflix.core.model.SearchCategory
@@ -63,13 +71,13 @@ import com.pokerlanka.mixflix.core.model.SearchSort
 import com.pokerlanka.mixflix.core.model.SearchType
 import com.pokerlanka.mixflix.core.model.YearRange
 import com.pokerlanka.mixflix.core.model.languageName
-import com.pokerlanka.mixflix.ui.theme.DarkSurface
-import com.pokerlanka.mixflix.ui.theme.DarkSurfaceVariant
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
 
-private val ChipBorder = Color(0xFF34343F)
 private val ChosenTint = MoviepireRed.copy(alpha = 0.16f)
-private val ChosenAccent = Color(0xFFFF5A62)
+
+/** A lighter red on dark, so a chosen filter reads well; the brand red on light. */
+private val ChosenAccent: Color
+    @Composable @ReadOnlyComposable get() = if (IsAppThemeDark) Color(0xFFFF5A62) else MoviepireRed
 
 @Composable
 private fun yearLabel(range: YearRange): String {
@@ -259,8 +267,8 @@ private fun FilterPill(
     onClick: () -> Unit,
     icon: ImageVector? = null,
     solid: Boolean = false,
-    labelColor: Color = Color.LightGray,
-    iconColor: Color = Color.Gray,
+    labelColor: Color = TextSecondary,
+    iconColor: Color = TextMuted,
     trailing: (@Composable () -> Unit)? = null
 ) {
     // On TV the focused chip needs a clear outline; the default focus tint is hard to see.
@@ -271,11 +279,11 @@ private fun FilterPill(
         onClick = onClick,
         interactionSource = interaction,
         shape = RoundedCornerShape(50),
-        border = if (focused) BorderStroke(2.dp, Color.White)
+        border = if (focused) BorderStroke(2.dp, TextPrimary)
         else FilterChipDefaults.filterChipBorder(
             enabled = true,
             selected = selected,
-            borderColor = ChipBorder,
+            borderColor = AppBorder,
             selectedBorderColor = if (solid) MoviepireRed else ChosenAccent,
             borderWidth = 1.dp,
             selectedBorderWidth = 1.dp
@@ -284,13 +292,13 @@ private fun FilterPill(
         leadingIcon = icon?.let { { Icon(it, contentDescription = null, modifier = Modifier.size(16.dp)) } },
         trailingIcon = trailing,
         colors = FilterChipDefaults.filterChipColors(
-            containerColor = DarkSurface,
+            containerColor = AppSurface,
             labelColor = labelColor,
             iconColor = iconColor,
             selectedContainerColor = if (solid) MoviepireRed else ChosenTint,
-            selectedLabelColor = Color.White,
+            selectedLabelColor = if (solid) Color.White else TextPrimary,
             selectedLeadingIconColor = if (solid) Color.White else ChosenAccent,
-            selectedTrailingIconColor = Color.White
+            selectedTrailingIconColor = if (solid) Color.White else TextPrimary
         )
     )
 }
@@ -341,7 +349,7 @@ private fun <T> DropdownFilter(
             expanded = open,
             onDismissRequest = { open = false },
             shape = RoundedCornerShape(14.dp),
-            containerColor = DarkSurfaceVariant,
+            containerColor = AppSurfaceVariant,
             modifier = Modifier.heightIn(max = 380.dp)
         ) {
             options.forEach { option ->
@@ -357,7 +365,7 @@ private fun <T> DropdownFilter(
                         { Icon(Icons.Default.Check, contentDescription = null, tint = ChosenAccent) }
                     } else null,
                     colors = MenuDefaults.itemColors(
-                        textColor = if (chosen) ChosenAccent else Color.White
+                        textColor = if (chosen) ChosenAccent else TextPrimary
                     ),
                     onClick = {
                         open = false

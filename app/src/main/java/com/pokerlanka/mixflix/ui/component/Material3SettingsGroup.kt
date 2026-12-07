@@ -22,12 +22,13 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.pokerlanka.mixflix.ui.theme.DarkSurface
+import com.pokerlanka.mixflix.ui.theme.AppSurface
+import com.pokerlanka.mixflix.ui.theme.TextMuted
+import com.pokerlanka.mixflix.ui.theme.TextPrimary
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
 
 data class Material3SettingsItem(
@@ -73,7 +74,7 @@ fun Material3SettingsGroup(
                         .then(if (item.onClick != null) Modifier.clickable { item.onClick.invoke() } else Modifier),
                     shape = shape,
                     colors = CardDefaults.cardColors(
-                        containerColor = DarkSurface
+                        containerColor = AppSurface
                     ),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                 ) {
@@ -93,14 +94,14 @@ fun Material3SettingsGroup(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = item.title,
-                                color = Color.White,
+                                color = TextPrimary,
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.Medium
                             )
                             if (!item.description.isNullOrBlank()) {
                                 Text(
                                     text = item.description,
-                                    color = Color(0xFFA0A0B0),
+                                    color = TextMuted,
                                     fontSize = 12.sp
                                 )
                             }
@@ -111,7 +112,7 @@ fun Material3SettingsGroup(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
                                 contentDescription = null,
-                                tint = Color.Gray
+                                tint = TextMuted
                             )
                         }
                     }

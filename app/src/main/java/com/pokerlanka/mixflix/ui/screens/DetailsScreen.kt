@@ -58,6 +58,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.foundation.layout.statusBarsPadding
 import coil.compose.AsyncImage
+import com.pokerlanka.mixflix.ui.theme.AppBackground
+import com.pokerlanka.mixflix.ui.theme.AppBorder
+import com.pokerlanka.mixflix.ui.theme.AppGold
+import com.pokerlanka.mixflix.ui.theme.AppInfo
+import com.pokerlanka.mixflix.ui.theme.AppSurface
+import com.pokerlanka.mixflix.ui.theme.TextMuted
+import com.pokerlanka.mixflix.ui.theme.TextPrimary
+import com.pokerlanka.mixflix.ui.theme.TextSecondary
 import com.pokerlanka.mixflix.core.model.ReleaseDates
 import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.database.WatchHistoryEntity
@@ -65,8 +73,6 @@ import com.pokerlanka.mixflix.core.model.Episode
 import com.pokerlanka.mixflix.core.model.MediaDetails
 import com.pokerlanka.mixflix.core.model.MediaType
 import com.pokerlanka.mixflix.core.model.languageName
-import com.pokerlanka.mixflix.ui.theme.DarkBackground
-import com.pokerlanka.mixflix.ui.theme.DarkSurface
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
 import com.pokerlanka.mixflix.ui.viewmodel.DetailsUiState
 
@@ -86,21 +92,21 @@ fun DetailsScreen(
 ) {
     when {
         state.isLoading -> {
-            Box(Modifier.fillMaxSize().background(DarkBackground), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().background(AppBackground), contentAlignment = Alignment.Center) {
                 CircularProgressIndicator(color = MoviepireRed)
             }
         }
         state.errorRes != null -> {
-            Box(Modifier.fillMaxSize().background(DarkBackground).padding(24.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.fillMaxSize().background(AppBackground).padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(state.errorRes), color = Color.LightGray, textAlign = TextAlign.Center)
+                    Text(stringResource(state.errorRes), color = TextSecondary, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(12.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Button(
                             onClick = onRetry,
                             colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed)
                         ) { Text(stringResource(R.string.error_retry)) }
-                        OutlinedButton(onClick = onBack) { Text(stringResource(R.string.action_back), color = Color.White) }
+                        OutlinedButton(onClick = onBack) { Text(stringResource(R.string.action_back), color = TextPrimary) }
                     }
                 }
             }
@@ -111,7 +117,7 @@ fun DetailsScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(DarkBackground),
+                    .background(AppBackground),
                 contentPadding = PaddingValues(bottom = 32.dp)
             ) {
                 item {
@@ -133,8 +139,8 @@ fun DetailsScreen(
                                     Brush.verticalGradient(
                                         listOf(
                                             Color.Black.copy(alpha = 0.45f),
-                                            DarkBackground.copy(alpha = 0.6f),
-                                            DarkBackground
+                                            AppBackground.copy(alpha = 0.6f),
+                                            AppBackground
                                         )
                                     )
                                 )
@@ -155,7 +161,7 @@ fun DetailsScreen(
                     Column(modifier = Modifier.padding(horizontal = 16.dp)) {
                         Text(
                             text = details.title,
-                            color = Color.White,
+                            color = TextPrimary,
                             fontSize = 26.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
@@ -216,19 +222,19 @@ fun DetailsScreen(
                                 OutlinedButton(
                                     onClick = { onToggleWatchlist(details) },
                                     shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, if (isSaved) MoviepireRed else Color.Gray),
+                                    border = BorderStroke(1.dp, if (isSaved) MoviepireRed else AppBorder),
                                     modifier = Modifier.height(46.dp)
                                 ) {
                                     Icon(
                                         imageVector = if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
                                         contentDescription = stringResource(R.string.details_bookmark),
-                                        tint = if (isSaved) MoviepireRed else Color.White,
+                                        tint = if (isSaved) MoviepireRed else TextPrimary,
                                         modifier = Modifier.size(20.dp)
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Text(
                                         text = stringResource(if (isSaved) R.string.details_saved else R.string.details_save),
-                                        color = if (isSaved) MoviepireRed else Color.White,
+                                        color = if (isSaved) MoviepireRed else TextPrimary,
                                         fontSize = 13.sp,
                                         maxLines = 1
                                     )
@@ -254,14 +260,14 @@ fun DetailsScreen(
                                                 )
                                             },
                                             shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, Color.Gray),
+                                            border = BorderStroke(1.dp, AppBorder),
                                             modifier = Modifier.weight(1f).height(44.dp)
                                         ) {
-                                            Icon(Icons.Default.Replay, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Default.Replay, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
                                             Spacer(Modifier.width(6.dp))
                                             Text(
                                                 text = stringResource(R.string.details_play_from_beginning),
-                                                color = Color.White,
+                                                color = TextPrimary,
                                                 fontSize = 13.sp,
                                                 maxLines = 1,
                                                 overflow = TextOverflow.Ellipsis
@@ -299,7 +305,7 @@ fun DetailsScreen(
                         Spacer(Modifier.height(14.dp))
                         Text(
                             text = details.overview,
-                            color = Color(0xFFD0D0DC),
+                            color = TextSecondary,
                             fontSize = 14.sp,
                             lineHeight = 20.sp
                         )
@@ -311,7 +317,7 @@ fun DetailsScreen(
                         Spacer(Modifier.height(20.dp))
                         Text(
                             text = stringResource(R.string.details_seasons),
-                            color = Color.White,
+                            color = TextPrimary,
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.padding(horizontal = 16.dp)
@@ -329,8 +335,8 @@ fun DetailsScreen(
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = MoviepireRed,
                                         selectedLabelColor = Color.White,
-                                        containerColor = DarkSurface,
-                                        labelColor = Color.LightGray
+                                        containerColor = AppSurface,
+                                        labelColor = TextSecondary
                                     )
                                 )
                             }
@@ -379,7 +385,7 @@ private fun EpisodeRow(
     onPlayOnTv: () -> Unit
 ) {
     Surface(
-        color = DarkSurface,
+        color = AppSurface,
         shape = RoundedCornerShape(10.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -404,7 +410,7 @@ private fun EpisodeRow(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = stringResource(R.string.details_episode_number_title, episode.episodeNumber, episode.name),
-                    color = Color.White,
+                    color = TextPrimary,
                     fontSize = 14.sp,
                     fontWeight = FontWeight.SemiBold,
                     maxLines = 1,
@@ -413,7 +419,7 @@ private fun EpisodeRow(
                 Spacer(Modifier.height(4.dp))
                 Text(
                     text = episode.overview,
-                    color = Color.Gray,
+                    color = TextMuted,
                     fontSize = 12.sp,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
@@ -421,14 +427,12 @@ private fun EpisodeRow(
             }
             if (hasPairedTv) {
                 IconButton(onClick = onPlayOnTv) {
-                    Icon(Icons.Default.Cast, contentDescription = stringResource(R.string.details_play_on_tv), tint = Color(0xFF58A6FF))
+                    Icon(Icons.Default.Cast, contentDescription = stringResource(R.string.details_play_on_tv), tint = AppInfo)
                 }
             }
         }
     }
 }
-
-private val RatingGold = Color(0xFFFFD54F)
 
 /**
  * Year, rating, running time and language on one line, split by thin bars; the genres on
@@ -441,16 +445,19 @@ private fun DetailsMeta(details: MediaDetails, comingLabel: String?) {
         if (minutes >= 60) stringResource(R.string.runtime_hours_minutes, minutes / 60, minutes % 60)
         else stringResource(R.string.runtime_minutes, minutes)
     }
+    val gold = AppGold
+    val factIcon = TextMuted
+    val factText = TextSecondary
     val facts = buildList {
         when {
-            comingLabel != null -> add(MetaFact(comingLabel, Icons.Outlined.Event))
-            details.releaseYear.isNotBlank() -> add(MetaFact(details.releaseYear, Icons.Outlined.CalendarMonth))
+            comingLabel != null -> add(MetaFact(comingLabel, Icons.Outlined.Event, factIcon, factText))
+            details.releaseYear.isNotBlank() -> add(MetaFact(details.releaseYear, Icons.Outlined.CalendarMonth, factIcon, factText))
         }
         if (details.rating > 0) {
-            add(MetaFact(String.format(java.util.Locale.US, "%.1f", details.rating), Icons.Filled.Star, RatingGold, RatingGold))
+            add(MetaFact(String.format(java.util.Locale.US, "%.1f", details.rating), Icons.Filled.Star, gold, gold))
         }
-        runtime?.let { add(MetaFact(it, Icons.Outlined.Schedule)) }
-        if (details.originalLanguage.isNotBlank()) add(MetaFact(languageName(details.originalLanguage), Icons.Outlined.Language))
+        runtime?.let { add(MetaFact(it, Icons.Outlined.Schedule, factIcon, factText)) }
+        if (details.originalLanguage.isNotBlank()) add(MetaFact(languageName(details.originalLanguage), Icons.Outlined.Language, factIcon, factText))
     }
     androidx.compose.foundation.layout.FlowRow(
         verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -463,7 +470,7 @@ private fun DetailsMeta(details: MediaDetails, comingLabel: String?) {
                             .padding(horizontal = 10.dp)
                             .width(1.dp)
                             .height(14.dp)
-                            .background(Color.White.copy(alpha = 0.22f))
+                            .background(TextPrimary.copy(alpha = 0.22f))
                     )
                 }
                 Icon(fact.icon, contentDescription = null, tint = fact.iconTint, modifier = Modifier.size(15.dp))
@@ -481,12 +488,12 @@ private fun DetailsMeta(details: MediaDetails, comingLabel: String?) {
             details.genres.take(4).forEach { genre ->
                 Text(
                     text = genre,
-                    color = Color(0xFFD0D0D8),
+                    color = TextSecondary,
                     fontSize = 12.sp,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(Color.White.copy(alpha = 0.07f))
-                        .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(50))
+                        .background(TextPrimary.copy(alpha = 0.07f))
+                        .border(1.dp, TextPrimary.copy(alpha = 0.12f), RoundedCornerShape(50))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }
@@ -497,7 +504,7 @@ private fun DetailsMeta(details: MediaDetails, comingLabel: String?) {
 private data class MetaFact(
     val text: String,
     val icon: androidx.compose.ui.graphics.vector.ImageVector,
-    val iconTint: Color = Color.Gray,
-    val textColor: Color = Color(0xFFD8D8DE)
+    val iconTint: Color,
+    val textColor: Color
 )
 

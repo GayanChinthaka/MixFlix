@@ -45,7 +45,11 @@ import com.pokerlanka.mixflix.core.database.WatchHistoryEntity
 import com.pokerlanka.mixflix.core.model.MediaItem
 import com.pokerlanka.mixflix.core.model.MediaType
 import com.pokerlanka.mixflix.ui.components.MediaPosterCard
-import com.pokerlanka.mixflix.ui.theme.DarkBackground
+import com.pokerlanka.mixflix.ui.theme.AppBackground
+import com.pokerlanka.mixflix.ui.theme.AppWarningContainer
+import com.pokerlanka.mixflix.ui.theme.OnAppWarningContainer
+import com.pokerlanka.mixflix.ui.theme.TextPrimary
+import com.pokerlanka.mixflix.ui.theme.TextSecondary
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
 import com.pokerlanka.mixflix.ui.viewmodel.HomeUiState
 
@@ -68,7 +72,7 @@ fun HomeScreen(
         state.errorRes != null -> {
             Box(Modifier.fillMaxSize().padding(24.dp), contentAlignment = Alignment.Center) {
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(stringResource(state.errorRes), color = Color.LightGray, textAlign = TextAlign.Center)
+                    Text(stringResource(state.errorRes), color = TextSecondary, textAlign = TextAlign.Center)
                     Spacer(Modifier.height(12.dp))
                     Button(
                         onClick = onRetry,
@@ -84,7 +88,7 @@ fun HomeScreen(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(DarkBackground),
+                    .background(AppBackground),
                 contentPadding = PaddingValues(bottom = 28.dp)
             ) {
                 state.heroItem?.let { hero ->
@@ -159,7 +163,7 @@ private fun ContinueWatchingRow(
     Column(modifier = Modifier.padding(top = 18.dp)) {
         Text(
             text = stringResource(R.string.home_continue_watching),
-            color = Color.White,
+            color = TextPrimary,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 16.dp)
@@ -229,8 +233,8 @@ private fun HeroBanner(
                     Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
-                            DarkBackground.copy(alpha = 0.55f),
-                            DarkBackground
+                            AppBackground.copy(alpha = 0.55f),
+                            AppBackground
                         )
                     )
                 )
@@ -242,7 +246,7 @@ private fun HeroBanner(
         ) {
             Text(
                 text = item.title,
-                color = Color.White,
+                color = TextPrimary,
                 fontSize = if (isTv) 28.sp else 24.sp,
                 fontWeight = FontWeight.ExtraBold,
                 maxLines = 2,
@@ -251,7 +255,7 @@ private fun HeroBanner(
             Spacer(Modifier.height(6.dp))
             Text(
                 text = item.overview,
-                color = Color(0xFFD0D0D8),
+                color = TextSecondary,
                 fontSize = 13.sp,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis
@@ -266,12 +270,12 @@ private fun HeroBanner(
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(8.dp))
-                            .background(Color.White.copy(alpha = 0.14f))
+                            .background(TextPrimary.copy(alpha = 0.12f))
                             .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
                         Text(
                             text = stringResource(R.string.coming_on_date, ReleaseDates.display(item.releaseDate)),
-                            color = Color.White,
+                            color = TextPrimary,
                             fontWeight = FontWeight.Bold
                         )
                     }
@@ -290,7 +294,7 @@ private fun HeroBanner(
                     onClick = onOpenDetails,
                     shape = RoundedCornerShape(8.dp)
                 ) {
-                    Text(stringResource(R.string.home_details), color = Color.White)
+                    Text(stringResource(R.string.home_details), color = TextPrimary)
                 }
             }
         }
@@ -307,7 +311,7 @@ private fun MediaCarousel(
     Column(modifier = Modifier.padding(top = 18.dp)) {
         Text(
             text = title,
-            color = Color.White,
+            color = TextPrimary,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
             modifier = Modifier.padding(horizontal = 16.dp)
@@ -331,7 +335,7 @@ private fun MediaCarousel(
 @Composable
 private fun PartialFailureBanner(failedRows: Int, onRetry: () -> Unit) {
     androidx.compose.material3.Surface(
-        color = Color(0xFF2A1E1E),
+        color = AppWarningContainer,
         shape = androidx.compose.foundation.shape.RoundedCornerShape(10.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -343,7 +347,7 @@ private fun PartialFailureBanner(failedRows: Int, onRetry: () -> Unit) {
         ) {
             Text(
                 text = androidx.compose.ui.res.pluralStringResource(R.plurals.home_rows_failed, failedRows, failedRows),
-                color = Color(0xFFE0C0C0),
+                color = OnAppWarningContainer,
                 fontSize = 13.sp,
                 modifier = Modifier.weight(1f)
             )

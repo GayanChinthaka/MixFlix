@@ -107,7 +107,8 @@
     <string name="player_subtitles_loading">Loading subtitles…</string>
     <string name="player_subtitle_adding">Adding subtitle…</string>
     <string name="settings_tv_home_rows">Rows on TV home screen</string>
-    <string name="settings_tv_home_rows_all_shown">Continue Watching, Trending Movies and Trending TV Series are on the home screen</string>
+    <string name="settings_tv_home_rows_all_shown">Continue Watching, Trending Movies and Trending TV Series are on the home screen. Select to manage them.</string>
+    <string name="settings_tv_home_rows_no_settings">This TV has no home screen settings to open</string>
     <plurals name="settings_tv_home_rows_hidden">
         <item quantity="one">%d row is hidden. Select to add it.</item>
         <item quantity="other">%d rows are hidden. Select to add them.</item>

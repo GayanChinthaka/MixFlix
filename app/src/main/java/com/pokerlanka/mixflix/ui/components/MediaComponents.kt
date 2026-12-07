@@ -55,11 +55,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
 import androidx.compose.ui.res.stringResource
+import com.pokerlanka.mixflix.ui.theme.AppSurface
+import com.pokerlanka.mixflix.ui.theme.AppSurfaceVariant
+import com.pokerlanka.mixflix.ui.theme.TextMuted
+import com.pokerlanka.mixflix.ui.theme.TextPrimary
+import com.pokerlanka.mixflix.ui.theme.TextSecondary
 import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.model.MediaItem
 import com.pokerlanka.mixflix.core.model.ReleaseDates
-import com.pokerlanka.mixflix.ui.theme.DarkSurface
-import com.pokerlanka.mixflix.ui.theme.DarkSurfaceVariant
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
 
 /**
@@ -98,7 +101,7 @@ fun MediaPosterCard(
         Card(
             shape = RoundedCornerShape(10.dp),
             border = if (isFocused) BorderStroke(2.5.dp, MoviepireRed) else null,
-            colors = CardDefaults.cardColors(containerColor = DarkSurfaceVariant),
+            colors = CardDefaults.cardColors(containerColor = AppSurfaceVariant),
             modifier = Modifier
                 .fillMaxWidth()
                 .aspectRatio(2f / 3f)
@@ -182,7 +185,7 @@ fun MediaPosterCard(
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = item.title,
-            color = if (isFocused) Color.White else Color(0xFFE0E0E6),
+            color = if (isFocused) TextPrimary else TextSecondary,
             fontSize = 13.sp,
             fontWeight = FontWeight.Medium,
             maxLines = 1,
@@ -192,7 +195,7 @@ fun MediaPosterCard(
         if (secondLine.isNotBlank()) {
             Text(
                 text = secondLine,
-                color = Color.Gray,
+                color = TextMuted,
                 fontSize = 11.sp,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -212,14 +215,14 @@ private fun PosterFallback(title: String, showIcon: Boolean) {
             Icon(
                 Icons.Default.BrokenImage,
                 contentDescription = stringResource(R.string.image_unavailable),
-                tint = Color(0xFF6E6E7A),
+                tint = TextMuted,
                 modifier = Modifier.size(28.dp)
             )
             Spacer(modifier = Modifier.height(6.dp))
         }
         Text(
             text = title,
-            color = Color(0xFFB3B3C0),
+            color = TextSecondary,
             fontSize = 13.sp,
             fontWeight = FontWeight.SemiBold,
             textAlign = TextAlign.Center
@@ -234,7 +237,7 @@ fun RemoteMiniBar(
     onControl: (String) -> Unit
 ) {
     Surface(
-        color = DarkSurface,
+        color = AppSurface,
         border = BorderStroke(1.dp, MoviepireRed.copy(alpha = 0.6f)),
         shape = RoundedCornerShape(12.dp),
         modifier = Modifier
@@ -262,7 +265,7 @@ fun RemoteMiniBar(
                 Column {
                     Text(
                         text = stringResource(R.string.remote_tv_name, tvName),
-                        color = Color.White,
+                        color = TextPrimary,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         maxLines = 1,
@@ -270,7 +273,7 @@ fun RemoteMiniBar(
                     )
                     Text(
                         text = nowPlayingTitle ?: stringResource(R.string.remote_ready_to_cast),
-                        color = Color.LightGray,
+                        color = TextSecondary,
                         fontSize = 11.sp,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -279,13 +282,13 @@ fun RemoteMiniBar(
             }
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onClick = { onControl("SEEK_BACKWARD") }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.Replay10, contentDescription = stringResource(R.string.remote_rewind), tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Replay10, contentDescription = stringResource(R.string.remote_rewind), tint = TextPrimary, modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = { onControl("TOGGLE_PLAY") }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.Pause, contentDescription = stringResource(R.string.remote_play_pause), tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Pause, contentDescription = stringResource(R.string.remote_play_pause), tint = TextPrimary, modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = { onControl("SEEK_FORWARD") }, modifier = Modifier.size(48.dp)) {
-                    Icon(Icons.Default.Forward10, contentDescription = stringResource(R.string.remote_forward), tint = Color.White, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Default.Forward10, contentDescription = stringResource(R.string.remote_forward), tint = TextPrimary, modifier = Modifier.size(20.dp))
                 }
                 IconButton(onClick = { onControl("STOP") }, modifier = Modifier.size(48.dp)) {
                     Icon(Icons.Default.Stop, contentDescription = stringResource(R.string.remote_stop), tint = MoviepireRed, modifier = Modifier.size(20.dp))
