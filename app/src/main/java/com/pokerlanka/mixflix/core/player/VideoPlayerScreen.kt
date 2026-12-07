@@ -65,7 +65,10 @@ import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Speed
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.ClosedCaptionDisabled
+import androidx.compose.material.icons.filled.Schedule
+import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -99,9 +102,11 @@ import androidx.compose.ui.focus.focusProperties
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.input.key.onKeyEvent
+import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
@@ -112,8 +117,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.ui.window.Dialog
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -151,6 +154,7 @@ private const val INFO_PANEL_TIMEOUT_MS = 8_000L
 private const val GESTURE_INDICATOR_MS = 700L
 private const val SUBTITLE_ATTACH_TIMEOUT_MS = 15_000L
 private const val SUBTITLE_DELAY_STEP_MS = 500L
+private const val SEEK_PREVIEW_MS = 2_000L
 
 /** What the info panel shows about the video that is playing. */
 data class PlayerInfo(
@@ -242,6 +246,9 @@ fun VideoPlayerScreen(
     // Double-tap seek feedback: -1 rewind, +1 forward; nonce restarts the hide timer.
     var seekFeedback by remember { mutableIntStateOf(0) }
     var seekFeedbackNonce by remember { mutableIntStateOf(0) }
+    // A remote arrow seek shows just the progress line for a moment, not the whole controls.
+    var showSeekPreview by remember { mutableStateOf(false) }
+    var seekPreviewNonce by remember { mutableIntStateOf(0) }
     // Swipe feedback: which control is changing and its level (0..1).
     var swipeIndicator by remember { mutableStateOf<Pair<Boolean, Float>?>(null) }
     var swipeIndicatorNonce by remember { mutableIntStateOf(0) }
@@ -375,6 +382,7 @@ fun VideoPlayerScreen(
     var subtitleAdjustments by remember { mutableStateOf<Map<String, SubtitleAdjustment>>(emptyMap()) }
     var isAdjustingSubtitle by remember { mutableStateOf(false) }
     var showSubtitleOptions by remember { mutableStateOf(false) }
+    var showSubtitleList by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
     /** The original of an attached subtitle: itself, unless it is an adjusted copy. */
@@ -666,17 +674,49 @@ fun VideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(showControls, isPlaying, showQualityMenu, showSubtitleMenu, showSpeedMenu, showSubtitleOptions) {
-        if (showControls && isPlaying && !showQualityMenu && !showSubtitleMenu && !showSpeedMenu && !showSubtitleOptions) {
+    LaunchedEffect(showControls, isPlaying, showQualityMenu, showSubtitleMenu, showSpeedMenu, showSubtitleOptions, showSubtitleList) {
+        if (showControls && isPlaying && !showQualityMenu && !showSubtitleMenu && !showSpeedMenu && !showSubtitleOptions && !showSubtitleList) {
             delay(5000L)
             showControls = false
         }
     }
 
+    // The player area itself, which takes the remote's keys while the controls are hidden.
+    val playerAreaFocusRequester = remember { FocusRequester() }
+
     LaunchedEffect(showControls, streamResult) {
         if (showControls && streamResult != null && !isLocked && !isInPipMode) {
             delay(100L)
             runCatching { playPauseFocusRequester.requestFocus() }
+        } else if (!showControls) {
+            // Otherwise focus stays on a hidden button, and the next arrow press brings it back.
+            delay(50L)
+            runCatching { playerAreaFocusRequester.requestFocus() }
+        }
+    }
+
+    /**
+     * Seeks without showing the controls, so the next arrow press seeks again. A remote shows
+     * the progress line; a double tap shows the -10s / +10s bubble.
+     */
+    fun seekBy(deltaMs: Long, fromRemote: Boolean) {
+        val target = (exoPlayer.currentPosition + deltaMs).coerceAtLeast(0L)
+            .let { if (exoPlayer.duration > 0L) it.coerceAtMost(exoPlayer.duration) else it }
+        exoPlayer.seekTo(target)
+        currentPos = target
+        if (fromRemote) {
+            seekPreviewNonce++
+        } else {
+            seekFeedback = if (deltaMs < 0) -1 else 1
+            seekFeedbackNonce++
+        }
+    }
+
+    LaunchedEffect(seekPreviewNonce) {
+        if (seekPreviewNonce > 0) {
+            showSeekPreview = true
+            delay(SEEK_PREVIEW_MS)
+            showSeekPreview = false
         }
     }
 
@@ -700,7 +740,19 @@ fun VideoPlayerScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .focusRequester(playerAreaFocusRequester)
             .then(if (!showControls && activeError == null) Modifier.focusable() else Modifier)
+            .onPreviewKeyEvent { event ->
+                // While the controls are hidden, left and right seek, whichever element has focus.
+                val code = event.nativeKeyEvent.keyCode
+                val isSideArrow = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT
+                if (isSideArrow && !showControls && !isLocked && activeError == null && streamResult != null) {
+                    if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
+                        seekBy(if (code == KeyEvent.KEYCODE_DPAD_LEFT) -10_000L else 10_000L, fromRemote = true)
+                    }
+                    true
+                } else false
+            }
             .onKeyEvent { event ->
                 if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) {
                     val code = event.nativeKeyEvent.keyCode
@@ -708,9 +760,10 @@ fun VideoPlayerScreen(
                         code == KeyEvent.KEYCODE_BACK -> {
                             when {
                                 showInfo -> showInfo = false
-                                showQualityMenu || showSubtitleMenu || showSpeedMenu || showSubtitleOptions -> {
+                                showQualityMenu || showSubtitleMenu || showSpeedMenu || showSubtitleOptions || showSubtitleList -> {
                                     showQualityMenu = false
                                     showSubtitleMenu = false
+                                    showSubtitleList = false
                                     showSpeedMenu = false
                                     showSubtitleOptions = false
                                 }
@@ -743,16 +796,6 @@ fun VideoPlayerScreen(
                                     showControls = true
                                     true
                                 }
-                                KeyEvent.KEYCODE_DPAD_LEFT -> {
-                                    exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
-                                    showControls = true
-                                    true
-                                }
-                                KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                                    exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L)
-                                    showControls = true
-                                    true
-                                }
                                 KeyEvent.KEYCODE_DPAD_UP, KeyEvent.KEYCODE_DPAD_DOWN -> {
                                     showControls = true
                                     true
@@ -771,14 +814,7 @@ fun VideoPlayerScreen(
                     },
                     onDoubleTap = { offset ->
                         if (!isLocked && streamResult != null) {
-                            if (offset.x < size.width / 2f) {
-                                exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
-                                seekFeedback = -1
-                            } else {
-                                exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L)
-                                seekFeedback = 1
-                            }
-                            seekFeedbackNonce++
+                            seekBy(if (offset.x < size.width / 2f) -10_000L else 10_000L, fromRemote = false)
                         }
                     }
                 )
@@ -1244,6 +1280,16 @@ fun VideoPlayerScreen(
             )
         }
 
+        // Progress line after a remote arrow seek, while the controls stay hidden.
+        AnimatedVisibility(
+            visible = showSeekPreview && !showControls && activeError == null && !isInPipMode,
+            enter = fadeIn(),
+            exit = fadeOut(),
+            modifier = Modifier.align(Alignment.BottomCenter)
+        ) {
+            SeekPreviewBar(position = currentPos, duration = duration)
+        }
+
         // Brightness / volume level while swiping.
         // Shown on the side being swiped: brightness on the left, volume on the right.
         swipeIndicator?.let { (isBrightness, level) ->
@@ -1342,101 +1388,180 @@ fun VideoPlayerScreen(
             )
         }
 
+        // The chosen subtitle, if it is one the app added (not one inside the video stream),
+        // and the subtitle it was made from when it is a retimed or translated copy.
+        val chosenSubtitle = subtitleOptions.getOrNull(selectedSubtitleIdx)
+            ?.let { opt -> attachedSubtitles.firstOrNull { it.label == opt.label } }
+        val chosenOriginal = chosenSubtitle?.let { originalOf(it) }
+        val chosenAdjustment = chosenOriginal?.let { subtitleAdjustments[it.url] } ?: SubtitleAdjustment()
+
+        /** Writes a retimed or translated copy of the chosen subtitle and swaps it in. */
+        fun applySubtitleAdjustment(adjustment: SubtitleAdjustment) {
+            val chosen = chosenSubtitle ?: return
+            val original = chosenOriginal ?: return
+            val stream = preparedStream ?: return
+            if (adjustment == chosenAdjustment) return
+            coroutineScope.launch {
+                isAdjustingSubtitle = true
+                val newTrack = if (adjustment.isNone) {
+                    original
+                } else {
+                    subtitleAdjuster.adjust(original.url, adjustment)?.let { url ->
+                        SubtitleTrack(
+                            url = url,
+                            label = original.label,
+                            language = if (adjustment.translateToSinhala) "si" else original.language
+                        )
+                    }
+                }
+                isAdjustingSubtitle = false
+                if (newTrack == null) {
+                    Toast.makeText(
+                        context,
+                        if (adjustment.translateToSinhala) R.string.player_subtitle_translate_failed
+                        else R.string.player_subtitle_adjust_failed,
+                        Toast.LENGTH_LONG
+                    ).show()
+                    return@launch
+                }
+                subtitleAdjustments = if (adjustment.isNone) subtitleAdjustments - original.url
+                else subtitleAdjustments + (original.url to adjustment)
+                adjustedSubtitles[original.url]?.let { old -> adjustedOriginals = adjustedOriginals - old.url }
+                if (adjustment.isNone) {
+                    adjustedSubtitles = adjustedSubtitles - original.url
+                } else {
+                    adjustedSubtitles = adjustedSubtitles + (original.url to newTrack)
+                    adjustedOriginals = adjustedOriginals + (newTrack.url to original)
+                }
+                // Swap the copy in where the chosen subtitle was, and keep it chosen.
+                pendingSubtitleLabel = newTrack.label
+                prepareStream(
+                    stream,
+                    attachedSubtitles.map { if (it.url == chosen.url) newTrack else it }.distinctBy { it.url },
+                    exoPlayer.currentPosition,
+                    exoPlayer.playWhenReady
+                )
+            }
+        }
+
+        fun turnSubtitlesOff() {
+            selectedSubtitleIdx = -1
+            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
+        }
+
         if (showSubtitleMenu) {
+            val isOn = selectedSubtitleIdx >= 0
+            val alreadySinhala = chosenOriginal?.language?.lowercase() in setOf("si", "sin")
+            val items = buildList {
+                add(
+                    SubtitleMenuItem(
+                        icon = Icons.Default.Subtitles,
+                        title = stringResource(R.string.player_subtitle_menu_choose),
+                        summary = subtitleOptions.getOrNull(selectedSubtitleIdx)?.label
+                            ?: stringResource(R.string.player_menu_subtitles_off)
+                    ) {
+                        showSubtitleMenu = false
+                        showSubtitleList = true
+                    }
+                )
+                add(
+                    SubtitleMenuItem(
+                        icon = Icons.Default.Translate,
+                        title = stringResource(R.string.player_subtitle_translate),
+                        summary = stringResource(
+                            when {
+                                chosenOriginal == null -> R.string.player_subtitle_menu_needs_choice
+                                chosenAdjustment.translateToSinhala -> R.string.player_subtitle_menu_translate_on
+                                alreadySinhala -> R.string.player_subtitle_menu_translate_already
+                                else -> R.string.player_subtitle_menu_translate_off
+                            }
+                        ),
+                        enabled = chosenOriginal != null && (!alreadySinhala || chosenAdjustment.translateToSinhala)
+                    ) {
+                        showSubtitleMenu = false
+                        applySubtitleAdjustment(chosenAdjustment.copy(translateToSinhala = !chosenAdjustment.translateToSinhala))
+                    }
+                )
+                add(
+                    SubtitleMenuItem(
+                        icon = Icons.Default.Schedule,
+                        title = stringResource(R.string.player_subtitle_menu_timing),
+                        summary = when {
+                            chosenOriginal == null -> stringResource(R.string.player_subtitle_menu_needs_choice)
+                            chosenAdjustment.offsetMs != 0L || chosenAdjustment.speed != SubtitleSpeed.NORMAL ->
+                                stringResource(R.string.player_subtitle_menu_timing_changed, "%+.1f".format(chosenAdjustment.offsetMs / 1000.0))
+                            else -> stringResource(R.string.player_subtitle_menu_timing_hint)
+                        },
+                        enabled = chosenOriginal != null
+                    ) {
+                        showSubtitleMenu = false
+                        showSubtitleOptions = true
+                    }
+                )
+                add(
+                    SubtitleMenuItem(
+                        icon = Icons.Default.FolderOpen,
+                        title = stringResource(R.string.player_menu_load_local_subtitle),
+                        summary = stringResource(R.string.player_subtitle_menu_load_hint)
+                    ) {
+                        showSubtitleMenu = false
+                        localSubLauncher.launch(arrayOf("*/*"))
+                    }
+                )
+                if (isOn) {
+                    add(
+                        SubtitleMenuItem(
+                            icon = Icons.Default.ClosedCaptionDisabled,
+                            title = stringResource(R.string.player_subtitle_menu_turn_off),
+                            summary = null
+                        ) {
+                            showSubtitleMenu = false
+                            turnSubtitlesOff()
+                        }
+                    )
+                }
+            }
+            SubtitleMenuDialog(items = items, onDismiss = { showSubtitleMenu = false })
+        }
+
+        if (showSubtitleList) {
             TrackPickerOverlay(
                 title = stringResource(R.string.player_menu_subtitles_title),
                 items = listOf(stringResource(R.string.player_menu_subtitles_off)) + subtitleOptions.map { it.label } +
                     pendingSubtitles.map { stringResource(R.string.player_menu_subtitle_pending, it.label) },
                 selectedIndex = if (selectedSubtitleIdx < 0) 0 else selectedSubtitleIdx + 1,
-                extraActionLabel = stringResource(R.string.player_menu_load_local_subtitle),
-                onExtraAction = {
-                    showSubtitleMenu = false
-                    localSubLauncher.launch(arrayOf("*/*"))
-                },
-                secondActionLabel = stringResource(R.string.player_menu_subtitle_options),
-                onSecondAction = {
-                    showSubtitleMenu = false
-                    showSubtitleOptions = true
-                },
                 onSelect = { idx ->
+                    showSubtitleList = false
                     val pendingIdx = idx - 1 - subtitleOptions.size
                     if (pendingIdx >= 0) {
                         pendingSubtitles.getOrNull(pendingIdx)?.let { attachSubtitle(it) }
-                        showSubtitleMenu = false
                         return@TrackPickerOverlay
                     }
-                    val builder = exoPlayer.trackSelectionParameters.buildUpon()
                     if (idx == 0) {
-                        selectedSubtitleIdx = -1
-                        builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                        turnSubtitlesOff()
                     } else {
                         val opt = subtitleOptions[idx - 1]
                         selectedSubtitleIdx = idx - 1
                         val group = exoPlayer.currentTracks.groups[opt.groupIndex].mediaTrackGroup
-                        builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                        builder.setOverrideForType(TrackSelectionOverride(group, opt.trackIndex))
+                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+                            .setOverrideForType(TrackSelectionOverride(group, opt.trackIndex))
+                            .build()
                     }
-                    exoPlayer.trackSelectionParameters = builder.build()
-                    showSubtitleMenu = false
                 },
-                onDismiss = { showSubtitleMenu = false }
+                onDismiss = { showSubtitleList = false }
             )
         }
 
         if (showSubtitleOptions) {
-            // The chosen subtitle, if it is one the app added (not one inside the video stream).
-            val chosen = subtitleOptions.getOrNull(selectedSubtitleIdx)
-                ?.let { opt -> attachedSubtitles.firstOrNull { it.label == opt.label } }
-            val original = chosen?.let { originalOf(it) }
             SubtitleOptionsDialog(
-                subtitleLabel = original?.label,
-                adjustment = original?.let { subtitleAdjustments[it.url] } ?: SubtitleAdjustment(),
+                subtitleLabel = chosenOriginal?.label,
+                adjustment = chosenAdjustment,
                 onApply = { adjustment ->
                     showSubtitleOptions = false
-                    val stream = preparedStream
-                    if (original == null || chosen == null || stream == null) return@SubtitleOptionsDialog
-                    if (adjustment == (subtitleAdjustments[original.url] ?: SubtitleAdjustment())) return@SubtitleOptionsDialog
-                    coroutineScope.launch {
-                        isAdjustingSubtitle = true
-                        val newTrack = if (adjustment.isNone) {
-                            original
-                        } else {
-                            subtitleAdjuster.adjust(original.url, adjustment)?.let { url ->
-                                SubtitleTrack(
-                                    url = url,
-                                    label = original.label,
-                                    language = if (adjustment.translateToSinhala) "si" else original.language
-                                )
-                            }
-                        }
-                        isAdjustingSubtitle = false
-                        if (newTrack == null) {
-                            Toast.makeText(
-                                context,
-                                if (adjustment.translateToSinhala) R.string.player_subtitle_translate_failed
-                                else R.string.player_subtitle_adjust_failed,
-                                Toast.LENGTH_LONG
-                            ).show()
-                            return@launch
-                        }
-                        subtitleAdjustments = if (adjustment.isNone) subtitleAdjustments - original.url
-                        else subtitleAdjustments + (original.url to adjustment)
-                        adjustedSubtitles[original.url]?.let { old -> adjustedOriginals = adjustedOriginals - old.url }
-                        if (adjustment.isNone) {
-                            adjustedSubtitles = adjustedSubtitles - original.url
-                        } else {
-                            adjustedSubtitles = adjustedSubtitles + (original.url to newTrack)
-                            adjustedOriginals = adjustedOriginals + (newTrack.url to original)
-                        }
-                        // Swap the copy in where the chosen subtitle was, and keep it chosen.
-                        pendingSubtitleLabel = newTrack.label
-                        prepareStream(
-                            stream,
-                            attachedSubtitles.map { if (it.url == chosen.url) newTrack else it }.distinctBy { it.url },
-                            exoPlayer.currentPosition,
-                            exoPlayer.playWhenReady
-                        )
-                    }
+                    applySubtitleAdjustment(adjustment)
                 },
                 onDismiss = { showSubtitleOptions = false }
             )
@@ -1719,8 +1844,6 @@ private fun TrackPickerOverlay(
     selectedIndex: Int,
     extraActionLabel: String? = null,
     onExtraAction: (() -> Unit)? = null,
-    secondActionLabel: String? = null,
-    onSecondAction: (() -> Unit)? = null,
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit
 ) {
@@ -1786,25 +1909,14 @@ private fun TrackPickerOverlay(
                         Text(extraActionLabel, color = Color.White, fontSize = 12.sp)
                     }
                 }
-                if (secondActionLabel != null && onSecondAction != null) {
-                    Spacer(Modifier.height(6.dp))
-                    OutlinedButton(
-                        onClick = onSecondAction,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(Icons.Default.Tune, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
-                        Spacer(Modifier.width(6.dp))
-                        Text(secondActionLabel, color = Color.White, fontSize = 12.sp)
-                    }
-                }
             }
         }
     }
 }
 
 /**
- * Timing and translation for the chosen subtitle. Changes apply when the viewer presses Apply,
- * because each change reloads the video at the current position.
+ * Timing for the chosen subtitle. Changes apply when the viewer presses Apply, because each
+ * change reloads the video at the current position.
  */
 @Composable
 private fun SubtitleOptionsDialog(
@@ -1815,7 +1927,6 @@ private fun SubtitleOptionsDialog(
 ) {
     var offsetMs by remember { mutableLongStateOf(adjustment.offsetMs) }
     var speed by remember { mutableStateOf(adjustment.speed) }
-    var translate by remember { mutableStateOf(adjustment.translateToSinhala) }
     val firstFocus = remember { FocusRequester() }
     LaunchedEffect(Unit) {
         delay(60L)
@@ -1869,14 +1980,6 @@ private fun SubtitleOptionsDialog(
                 ).forEach { (option, label) ->
                     OptionRow(stringResource(label), selected = speed == option) { speed = option }
                 }
-
-                Spacer(Modifier.height(10.dp))
-                OptionRow(
-                    stringResource(R.string.player_subtitle_translate),
-                    selected = translate,
-                    checkbox = true
-                ) { translate = !translate }
-                Text(stringResource(R.string.player_subtitle_translate_hint), color = Color.Gray, fontSize = 11.sp)
                 }
 
                 Spacer(Modifier.height(14.dp))
@@ -1884,14 +1987,103 @@ private fun SubtitleOptionsDialog(
                     OptionButton(stringResource(R.string.player_subtitle_reset), Modifier.weight(1f)) {
                         offsetMs = 0L
                         speed = SubtitleSpeed.NORMAL
-                        translate = false
                     }
                     OptionButton(stringResource(R.string.player_subtitle_apply), Modifier.weight(1f), primary = true) {
-                        onApply(SubtitleAdjustment(offsetMs, speed, translate))
+                        onApply(adjustment.copy(offsetMs = offsetMs, speed = speed))
                     }
                 }
             }
         }
+    }
+}
+
+private class SubtitleMenuItem(
+    val icon: ImageVector,
+    val title: String,
+    val summary: String?,
+    val enabled: Boolean = true,
+    val onClick: () -> Unit
+)
+
+/** The short menu behind the subtitle button. */
+@Composable
+private fun SubtitleMenuDialog(items: List<SubtitleMenuItem>, onDismiss: () -> Unit) {
+    val firstFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(60L)
+        runCatching { firstFocus.requestFocus() }
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = Color(0xFF181822),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.width(340.dp)
+        ) {
+            Column(
+                modifier = Modifier
+                    .padding(vertical = 12.dp)
+                    .verticalScroll(rememberScrollState())
+            ) {
+                Text(
+                    stringResource(R.string.player_subtitle_menu_title),
+                    color = Color.White,
+                    fontWeight = FontWeight.Bold,
+                    fontSize = 16.sp,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                )
+                items.forEachIndexed { idx, item ->
+                    var focused by remember { mutableStateOf(false) }
+                    val alpha = if (item.enabled) 1f else 0.45f
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .then(if (idx == 0) Modifier.focusRequester(firstFocus) else Modifier)
+                            .padding(horizontal = 8.dp)
+                            .background(if (focused) Color.White.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(8.dp))
+                            .onFocusChanged { focused = it.isFocused }
+                            .focusable()
+                            .clickable(enabled = item.enabled) { item.onClick() }
+                            .padding(horizontal = 10.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(item.icon, contentDescription = null, tint = Color.White.copy(alpha = alpha), modifier = Modifier.size(22.dp))
+                        Spacer(Modifier.width(14.dp))
+                        Column {
+                            Text(item.title, color = Color.White.copy(alpha = alpha), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
+                            item.summary?.let {
+                                Text(it, color = Color.Gray.copy(alpha = alpha), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** Time, progress line and length, shown after a remote arrow seek. */
+@Composable
+private fun SeekPreviewBar(position: Long, duration: Long) {
+    val progress = if (duration > 0L) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Brush.verticalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.75f))))
+            .padding(horizontal = 32.dp, vertical = 24.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(formatTime(position), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+        Box(
+            modifier = Modifier
+                .weight(1f)
+                .padding(horizontal = 14.dp)
+                .height(4.dp)
+                .clip(RoundedCornerShape(2.dp))
+                .background(Color.White.copy(alpha = 0.28f))
+        ) {
+            Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Color(0xFFE50914)))
+        }
+        Text(formatTime(duration), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
 
@@ -1923,7 +2115,7 @@ private fun OptionButton(label: String, modifier: Modifier = Modifier, primary: 
 }
 
 @Composable
-private fun OptionRow(label: String, selected: Boolean, checkbox: Boolean = false, onClick: () -> Unit) {
+private fun OptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
     var focused by remember { mutableStateOf(false) }
     Row(
         modifier = Modifier
@@ -1935,19 +2127,11 @@ private fun OptionRow(label: String, selected: Boolean, checkbox: Boolean = fals
             .padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (checkbox) {
-            Checkbox(
-                checked = selected,
-                onCheckedChange = null,
-                colors = CheckboxDefaults.colors(checkedColor = Color(0xFFE50914), uncheckedColor = Color.Gray)
-            )
-        } else {
-            RadioButton(
-                selected = selected,
-                onClick = null,
-                colors = RadioButtonDefaults.colors(selectedColor = Color(0xFFE50914))
-            )
-        }
+        RadioButton(
+            selected = selected,
+            onClick = null,
+            colors = RadioButtonDefaults.colors(selectedColor = Color(0xFFE50914))
+        )
         Spacer(Modifier.width(8.dp))
         Text(label, color = Color.White, fontSize = 13.sp)
     }

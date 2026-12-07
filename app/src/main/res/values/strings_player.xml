@@ -26,7 +26,7 @@
     <string name="player_menu_subtitles_title">Subtitles (Sinhala / English)</string>
     <string name="player_menu_subtitles_off">Off</string>
     <string name="player_menu_subtitle_pending">%1$s (tap to load)</string>
-    <string name="player_menu_load_local_subtitle">Load .SRT / .VTT from Phone</string>
+    <string name="player_menu_load_local_subtitle">Load subtitle file</string>
     <string name="player_local_subtitle_label">Local Subtitle (.srt/.vtt)</string>
     <string name="player_subtitle_fallback">Subtitle %1$d</string>
 </resources>
