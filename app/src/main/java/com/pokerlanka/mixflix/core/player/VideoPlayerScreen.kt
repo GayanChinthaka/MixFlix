@@ -200,6 +200,8 @@ fun VideoPlayerScreen(
     candidateServers: List<PlayerServer>,
     selectedServerIndex: Int,
     streamResult: StreamResult?,
+    /** Where [streamResult] comes from. Only an [StreamSource.ONLINE] stream counts for or against a server. */
+    streamSource: StreamSource = StreamSource.ONLINE,
     onlineSubtitles: List<SubtitleTrack> = emptyList(),
     isLoadingSubtitles: Boolean = false,
     isLoadingStream: Boolean,
@@ -372,6 +374,22 @@ fun VideoPlayerScreen(
     // A stream that was found but will not play. On a dropped or slow connection, the viewer
     // chooses what to do when the setting says ask. Otherwise move on to the next server.
     val latestOnPlaybackFailed by rememberUpdatedState<(PlaybackException) -> Unit> { error ->
+        when (streamSource) {
+            // No server on this device gave this address, so none is marked as failed.
+            StreamSource.PHONE -> {
+                AppLog.w("The phone's video did not play here (${error.errorCodeName}); looking on this device's servers", error)
+                serverStatuses.clear()
+                switchToServer(0, alone = false)
+                return@rememberUpdatedState
+            }
+            StreamSource.DOWNLOAD -> {
+                AppLog.w("Downloaded video did not play: ${error.errorCodeName}", error)
+                playerError = R.string.player_error_download
+                playerErrorCode = error.errorCodeName
+                return@rememberUpdatedState
+            }
+            StreamSource.ONLINE -> Unit
+        }
         AppLog.w(
             "Playback failed on ${candidateServers.getOrNull(selectedServerIndex)?.name}: ${error.errorCodeName}",
             error
@@ -1820,6 +1838,8 @@ fun VideoPlayerScreen(
                                 .clickable {
                                     when {
                                         errorMessage != null -> onRetry()
+                                        // Open the downloaded file again, not a server.
+                                        streamSource == StreamSource.DOWNLOAD -> onRetry()
                                         // Every server failed: start again from the first one.
                                         allServersFailedError != null -> {
                                             serverStatuses.clear()

@@ -47,6 +47,7 @@ import com.pokerlanka.mixflix.core.servers.PlayerServer
 import com.pokerlanka.mixflix.core.servers.ServerList
 import com.pokerlanka.mixflix.core.servers.ServerMode
 import com.pokerlanka.mixflix.core.servers.ServerRanker
+import com.pokerlanka.mixflix.core.player.StreamSource
 import com.pokerlanka.mixflix.core.servers.ServerRepository
 import com.pokerlanka.mixflix.core.servers.ServerStats
 import com.pokerlanka.mixflix.core.remote.PlayOnTvRequest
@@ -128,7 +129,11 @@ data class PlayerSessionState(
     val isLoadingSubtitles: Boolean = false,
     val error: String? = null,
     /** Whose Continue Watching this playback is saved to: a profile, or Guest. */
-    val profileId: String = GUEST_PROFILE_ID
+    val profileId: String = GUEST_PROFILE_ID,
+    /** Where [streamResult] comes from. A server switch makes it [StreamSource.ONLINE]. */
+    val source: StreamSource = StreamSource.ONLINE,
+    /** The phone's or the download's video this session opened with, so Retry opens it again. */
+    val localStream: StreamResult? = null
 )
 
 private const val PAIRING_TIMEOUT_MS = 10_000L
@@ -323,6 +328,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         preloadedStream = req.streamUrl?.let { url ->
                             StreamResult(streamUrl = url, headers = req.streamHeaders, sourceLabel = "Cast from Phone")
                         },
+                        source = StreamSource.PHONE,
                         profileId = phoneProfile ?: activeProfileId.value
                     )
                 }
@@ -607,6 +613,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         totalEpisodesInSeason: Int = 1,
         resumePositionMs: Long? = null,
         preloadedStream: StreamResult? = null,
+        /** Where [preloadedStream] comes from; ignored without one. */
+        source: StreamSource = StreamSource.PHONE,
         profileId: String = activeProfileId.value
     ) {
         subtitleJob?.cancel()
@@ -647,7 +655,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 isLoadingStream = preloadedStream == null,
                 streamResult = preloadedStream,
                 isLoadingSubtitles = true,
-                profileId = profileId
+                profileId = profileId,
+                source = if (preloadedStream != null) source else StreamSource.ONLINE,
+                localStream = preloadedStream
             )
 
             tvRemoteServer?.broadcastStatus(title, true)
@@ -701,7 +711,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             initialPositionMs = resumePositionMs,
             streamResult = null,
             isLoadingStream = true,
-            error = null
+            error = null,
+            source = StreamSource.ONLINE
         )
     }
 
@@ -739,6 +750,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             episode = p.episode,
             totalEpisodesInSeason = p.totalEpisodesInSeason,
             resumePositionMs = p.initialPositionMs,
+            preloadedStream = p.localStream.takeIf { p.source != StreamSource.ONLINE },
+            source = p.source,
             profileId = p.profileId
         )
     }

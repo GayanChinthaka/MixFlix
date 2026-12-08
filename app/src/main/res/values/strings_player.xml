@@ -14,6 +14,7 @@
     <string name="player_server_status_failed">Did not work</string>
     <string name="player_server_status_untried">Not tried yet</string>
     <string name="player_cancel">Cancel</string>
+    <string name="player_error_download">This download did not play. The file may be damaged. Try again, or choose Change server to watch it online.</string>
     <string name="player_buffering">Buffering...</string>
     <string name="player_unlock">Unlock</string>
     <string name="player_tap_to_unlock">Tap to Unlock</string>

@@ -323,6 +323,7 @@ private fun MoviepireRoot(
             candidateServers = playerState.candidateServers,
             selectedServerIndex = playerState.selectedServerIndex,
             streamResult = playerState.streamResult,
+            streamSource = playerState.source,
             onlineSubtitles = playerState.onlineSubtitles,
             isLoadingSubtitles = playerState.isLoadingSubtitles,
             isLoadingStream = playerState.isLoadingStream,
