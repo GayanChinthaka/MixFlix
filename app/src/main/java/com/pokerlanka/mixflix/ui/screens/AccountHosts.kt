@@ -1,5 +1,6 @@
 package com.pokerlanka.mixflix.ui.screens
 
+import com.pokerlanka.mixflix.ui.components.focusOutline
 import android.app.Activity
 import android.content.Context
 import android.text.format.DateUtils
@@ -565,7 +566,7 @@ private fun CreateAccountCard(
                 enabled = name.isNotBlank() && !working,
                 colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
                 shape = RoundedCornerShape(10.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.focusOutline(RoundedCornerShape(10.dp)).fillMaxWidth()
             ) {
                 Text(stringResource(R.string.account_create), fontWeight = FontWeight.Bold)
             }
@@ -604,6 +605,7 @@ private fun LockedAccountCard(onUnlock: () -> Unit, onForgot: () -> Unit) {
                 Button(
                     onClick = onUnlock,
                     colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
+                    modifier = Modifier.focusOutline(RoundedCornerShape(10.dp)),
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text(stringResource(R.string.account_pin_enter), fontWeight = FontWeight.Bold)

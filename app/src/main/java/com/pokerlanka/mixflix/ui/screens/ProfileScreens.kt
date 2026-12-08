@@ -1,5 +1,6 @@
 package com.pokerlanka.mixflix.ui.screens
 
+import com.pokerlanka.mixflix.ui.components.focusOutline
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -192,6 +193,7 @@ fun WhoIsWatchingScreen(
                 if (managing) Button(
                     onClick = { managing = false },
                     colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
+                    modifier = Modifier.focusOutline(RoundedCornerShape(10.dp)),
                     shape = RoundedCornerShape(10.dp)
                 ) {
                     Text(stringResource(R.string.profiles_done), fontWeight = FontWeight.Bold)
@@ -434,7 +436,7 @@ fun ProfileEditorScreen(
                     enabled = name.isNotBlank() && !busy,
                     colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
                     shape = RoundedCornerShape(10.dp),
-                    modifier = Modifier
+                    modifier = Modifier.focusOutline(RoundedCornerShape(10.dp))
                         .fillMaxWidth()
                         .height(50.dp)
                 ) {

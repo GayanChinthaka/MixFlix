@@ -1,5 +1,6 @@
 package com.pokerlanka.mixflix.ui.screens
 
+import com.pokerlanka.mixflix.ui.components.focusOutline
 import android.os.SystemClock
 import android.webkit.WebView
 import android.widget.FrameLayout
@@ -286,7 +287,8 @@ internal fun ServersSettingsSubScreen(
                                         waiting.addAll(ordered.flatMap { listOf(testJob(it.id, FILM), testJob(it.id, EPISODE)) })
                                         testing = true
                                     },
-                                    colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed)
+                                    colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
+                                    modifier = Modifier.focusOutline(ButtonDefaults.shape)
                                 ) {
                                     Text(stringResource(R.string.settings_server_test_start))
                                 }

@@ -71,6 +71,8 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.ClosedCaptionDisabled
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Subtitles
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Translate
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -160,6 +162,10 @@ private const val INFO_PANEL_TIMEOUT_MS = 8_000L
 private const val GESTURE_INDICATOR_MS = 700L
 private const val SUBTITLE_ATTACH_TIMEOUT_MS = 15_000L
 private const val SUBTITLE_DELAY_STEP_MS = 500L
+private const val SUBTITLE_NOTICE_MS = 3_000L
+
+/** The result of picking a subtitle, shown to the viewer for a few seconds. */
+private data class SubtitleNotice(val label: String, val failed: Boolean)
 private const val SEEK_PREVIEW_MS = 2_000L
 
 /** What the info panel shows about the video that is playing. */
@@ -453,6 +459,13 @@ fun VideoPlayerScreen(
     var attachedSubtitles by remember { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
     // Label of a just-attached subtitle, selected once the player reports its tracks.
     var pendingSubtitleLabel by remember { mutableStateOf<String?>(null) }
+    // A short message after a subtitle is picked: on, or failed. Shown for a few seconds.
+    var subtitleNotice by remember { mutableStateOf<SubtitleNotice?>(null) }
+    var subtitleNoticeNonce by remember { mutableIntStateOf(0) }
+    fun showSubtitleNotice(notice: SubtitleNotice) {
+        subtitleNotice = notice
+        subtitleNoticeNonce++
+    }
 
     // True once the prepared video has actually played. Until then, re-preparing to add
     // subtitles costs nothing the viewer can see.
@@ -649,6 +662,7 @@ fun VideoPlayerScreen(
             val matchIdx = sList.indexOfFirst { it.label == wanted }
             if (matchIdx >= 0) {
                 pendingSubtitleLabel = null
+                showSubtitleNotice(SubtitleNotice(wanted, failed = false))
                 val opt = sList[matchIdx]
                 exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
                     .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
@@ -775,7 +789,14 @@ fun VideoPlayerScreen(
     LaunchedEffect(pendingSubtitleLabel) {
         if (pendingSubtitleLabel != null) {
             delay(SUBTITLE_ATTACH_TIMEOUT_MS)
+            pendingSubtitleLabel?.let { showSubtitleNotice(SubtitleNotice(it, failed = true)) }
             pendingSubtitleLabel = null
+        }
+    }
+    LaunchedEffect(subtitleNoticeNonce) {
+        if (subtitleNotice != null) {
+            delay(SUBTITLE_NOTICE_MS)
+            subtitleNotice = null
         }
     }
     LaunchedEffect(seekFeedbackNonce) {
@@ -1458,6 +1479,37 @@ fun VideoPlayerScreen(
         }
 
         // Subtitle status, shown even while the controls are hidden.
+        val notice = subtitleNotice
+        if (!subtitlesBusy && notice != null && streamResult != null && activeError == null && !isInPipMode) {
+            Surface(
+                color = if (notice.failed) Color(0xCCB00020) else Color(0xCC1B5E20),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 72.dp)
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        if (notice.failed) Icons.Default.ErrorOutline else Icons.Default.CheckCircle,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        stringResource(
+                            if (notice.failed) R.string.player_subtitle_failed else R.string.player_subtitle_on,
+                            notice.label
+                        ),
+                        color = Color.White,
+                        fontSize = 12.sp
+                    )
+                }
+            }
+        }
         if (subtitlesBusy && streamResult != null && activeError == null && !isInPipMode) {
             Surface(
                 color = Color.Black.copy(alpha = 0.6f),
@@ -1699,6 +1751,7 @@ fun VideoPlayerScreen(
                     } else {
                         val opt = subtitleOptions[idx - 1]
                         selectedSubtitleIdx = idx - 1
+                        showSubtitleNotice(SubtitleNotice(opt.label, failed = false))
                         val group = exoPlayer.currentTracks.groups[opt.groupIndex].mediaTrackGroup
                         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
                             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)

@@ -124,6 +124,8 @@
     <string name="player_volume">Volume %1$d%%</string>
     <string name="player_subtitles_loading">Loading subtitles…</string>
     <string name="player_subtitle_adding">Adding subtitle…</string>
+    <string name="player_subtitle_on">Subtitle on: %1$s</string>
+    <string name="player_subtitle_failed">Could not load subtitle: %1$s</string>
     <string name="player_subtitle_adjusting">Changing subtitle…</string>
     <string name="player_subtitle_options_title">Fix subtitle timing</string>
     <string name="player_subtitle_options_none">Choose a subtitle first. Subtitles that are part of the video itself cannot be changed.</string>

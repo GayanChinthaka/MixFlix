@@ -1,5 +1,6 @@
 package com.pokerlanka.mixflix.ui.screens
 
+import com.pokerlanka.mixflix.ui.components.focusOutline
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -118,7 +119,8 @@ fun DetailsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                         Button(
                             onClick = onRetry,
-                            colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed)
+                            colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
+                            modifier = Modifier.focusOutline(ButtonDefaults.shape)
                         ) { Text(stringResource(R.string.error_retry)) }
                         OutlinedButton(onClick = onBack) { Text(stringResource(R.string.action_back), color = TextPrimary) }
                     }
@@ -256,7 +258,7 @@ fun DetailsScreen(
                                     colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
                                     shape = RoundedCornerShape(10.dp),
                                     contentPadding = PaddingValues(horizontal = 12.dp),
-                                    modifier = Modifier.weight(1f).height(46.dp)
+                                    modifier = Modifier.focusOutline(RoundedCornerShape(10.dp)).weight(1f).height(46.dp)
                                 ) {
                                     Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                                     Spacer(Modifier.width(6.dp))
@@ -357,6 +359,7 @@ fun DetailsScreen(
                                     selected = season.seasonNumber == state.selectedSeason,
                                     onClick = { onSelectSeason(season.seasonNumber) },
                                     label = { Text(season.name) },
+                                    modifier = Modifier.focusOutline(FilterChipDefaults.shape),
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = MoviepireRed,
                                         selectedLabelColor = Color.White,

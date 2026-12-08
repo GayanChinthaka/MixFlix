@@ -1,5 +1,6 @@
 package com.pokerlanka.mixflix.ui.screens
 
+import com.pokerlanka.mixflix.ui.components.focusOutline
 import android.content.Intent
 import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -1034,7 +1035,7 @@ private fun ConnectDeviceSubScreen(
                                 },
                                 enabled = (selectedTv ?: discoveredTvs.firstOrNull()) != null && pinInput.length == 6,
                                 colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.focusOutline(ButtonDefaults.shape).fillMaxWidth()
                             ) {
                                 Text(stringResource(R.string.settings_connect_pair_tv), fontWeight = FontWeight.Bold)
                             }
@@ -1241,7 +1242,8 @@ private fun StorageSettingsSubScreen(
                     Spacer(Modifier.height(12.dp))
                     Button(
                         onClick = onClearCache,
-                        colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed)
+                        colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
+                        modifier = Modifier.focusOutline(ButtonDefaults.shape)
                     ) {
                         Text(stringResource(R.string.settings_clear_cache))
                     }
@@ -1369,7 +1371,7 @@ private fun UpdaterSubScreen(
                                 },
                                 colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
                                 shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier.fillMaxWidth()
+                                modifier = Modifier.focusOutline(RoundedCornerShape(12.dp)).fillMaxWidth()
                             ) {
                                 Icon(Icons.Default.Download, contentDescription = null, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))

@@ -1,5 +1,6 @@
 package com.pokerlanka.mixflix.ui.screens
 
+import com.pokerlanka.mixflix.ui.components.focusOutline
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -160,7 +161,8 @@ fun SearchScreen(
                         Spacer(Modifier.height(12.dp))
                         Button(
                             onClick = onRetry,
-                            colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed)
+                            colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
+                            modifier = Modifier.focusOutline(ButtonDefaults.shape)
                         ) { Text(stringResource(R.string.error_retry)) }
                     }
                 }
