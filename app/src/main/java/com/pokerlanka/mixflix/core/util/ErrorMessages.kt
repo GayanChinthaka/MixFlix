@@ -36,6 +36,11 @@ object ErrorMessages {
         else -> R.string.error_generic
     }
 
+    /** True when the video stopped because the connection dropped or was too slow. */
+    fun isConnectionProblem(error: PlaybackException): Boolean =
+        error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED ||
+            error.errorCode == PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_TIMEOUT
+
     /** Message for a video that was found but would not play. */
     @StringRes
     fun forPlayback(error: PlaybackException): Int = when (error.errorCode) {

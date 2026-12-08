@@ -11,6 +11,7 @@ import androidx.compose.material.icons.filled.PictureInPictureAlt
 import androidx.compose.material.icons.filled.Sd
 import androidx.compose.material.icons.filled.Subtitles
 import androidx.compose.material.icons.filled.Timer
+import androidx.compose.material.icons.filled.Dns
 import android.widget.Toast
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.layout.widthIn
@@ -120,7 +121,10 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.pokerlanka.mixflix.BuildConfig
 import com.pokerlanka.mixflix.R
+import com.pokerlanka.mixflix.core.model.MediaType
 import com.pokerlanka.mixflix.core.model.SourceProvider
+import com.pokerlanka.mixflix.core.player.EmbedUrlBuilder
+import com.pokerlanka.mixflix.core.player.TimeoutAction
 import com.pokerlanka.mixflix.core.remote.DiscoveredTv
 import com.pokerlanka.mixflix.core.remote.TvRemoteServer
 import com.pokerlanka.mixflix.core.settings.UserSettings
@@ -169,6 +173,8 @@ fun SettingsScreen(
     onSetDefaultSubtitleLang: (String) -> Unit,
     onSetPipEnabled: (Boolean) -> Unit,
     onSetStreamTimeoutSeconds: (Int) -> Unit,
+    onSetTimeoutAction: (TimeoutAction) -> Unit,
+    onSetPreferredServer: (SourceProvider, String?) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetAutoCheckUpdates: (Boolean) -> Unit,
     onRefreshTvs: () -> Unit,
@@ -207,7 +213,8 @@ fun SettingsScreen(
         SettingsSection.STREAM_SOURCE -> StreamSourceSettingsSubScreen(
             settings = settings,
             onBack = { activeSection = SettingsSection.MAIN },
-            onSelectSource = onSelectSource
+            onSelectSource = onSelectSource,
+            onSetPreferredServer = onSetPreferredServer
         )
         SettingsSection.PLAYER -> PlayerSettingsSubScreen(
             settings = settings,
@@ -216,7 +223,8 @@ fun SettingsScreen(
             onSetDefaultQuality = onSetDefaultQuality,
             onSetDefaultSubtitleLang = onSetDefaultSubtitleLang,
             onSetPipEnabled = onSetPipEnabled,
-            onSetStreamTimeoutSeconds = onSetStreamTimeoutSeconds
+            onSetStreamTimeoutSeconds = onSetStreamTimeoutSeconds,
+            onSetTimeoutAction = onSetTimeoutAction
         )
         SettingsSection.CONNECT_DEVICE -> ConnectDeviceSubScreen(
             isTv = isTv,
@@ -520,7 +528,8 @@ private fun ThemeSubScreen(
 private fun StreamSourceSettingsSubScreen(
     settings: UserSettings,
     onBack: () -> Unit,
-    onSelectSource: (SourceProvider) -> Unit
+    onSelectSource: (SourceProvider) -> Unit,
+    onSetPreferredServer: (SourceProvider, String?) -> Unit
 ) {
     SubScreenScaffold(title = stringResource(R.string.settings_section_stream_source), onBack = onBack) {
         LazyColumn(
@@ -553,6 +562,66 @@ private fun StreamSourceSettingsSubScreen(
                     }
                 }
             }
+            item {
+                PreferredServerCard(
+                    source = settings.selectedSource,
+                    preferred = settings.preferredServers[settings.selectedSource.name],
+                    onSelect = { label -> onSetPreferredServer(settings.selectedSource, label) }
+                )
+            }
+        }
+    }
+}
+
+/** The server of [source] to try first, or automatic (the server that worked last time). */
+@Composable
+private fun PreferredServerCard(
+    source: SourceProvider,
+    preferred: String?,
+    onSelect: (String?) -> Unit
+) {
+    val movieServers = remember(source) { EmbedUrlBuilder.serverLabels(source, MediaType.MOVIE) }
+    val tvServers = remember(source) { EmbedUrlBuilder.serverLabels(source, MediaType.TV) }
+    val allServers = remember(source) { (movieServers + tvServers).distinct() }
+    val moviesOnly = stringResource(R.string.settings_preferred_server_movies_only)
+    val tvOnly = stringResource(R.string.settings_preferred_server_tv_only)
+    val options: List<Triple<String?, String, String?>> =
+        listOf(Triple(null, stringResource(R.string.settings_preferred_server_auto), stringResource(R.string.settings_preferred_server_auto_desc))) +
+            allServers.map { label ->
+                val note = when {
+                    label !in tvServers -> moviesOnly
+                    label !in movieServers -> tvOnly
+                    else -> null
+                }
+                Triple(label, label, note)
+            }
+    // A server that is no longer in the list counts as automatic.
+    val selected = preferred?.takeIf { it in allServers }
+
+    SectionCard(stringResource(R.string.settings_preferred_server)) {
+        Text(stringResource(R.string.settings_preferred_server_desc), color = TextMuted, fontSize = 12.sp, lineHeight = 16.sp)
+        Spacer(Modifier.height(6.dp))
+        options.forEach { (value, title, note) ->
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable { onSelect(value) }
+                    .padding(vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                RadioButton(
+                    selected = selected == value,
+                    onClick = { onSelect(value) },
+                    colors = RadioButtonDefaults.colors(selectedColor = MoviepireRed)
+                )
+                Spacer(Modifier.width(8.dp))
+                Column {
+                    Text(title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    if (note != null) {
+                        Text(note, color = TextMuted, fontSize = 12.sp)
+                    }
+                }
+            }
         }
     }
 }
@@ -565,7 +634,8 @@ private fun PlayerSettingsSubScreen(
     onSetDefaultQuality: (Int) -> Unit,
     onSetDefaultSubtitleLang: (String) -> Unit,
     onSetPipEnabled: (Boolean) -> Unit,
-    onSetStreamTimeoutSeconds: (Int) -> Unit
+    onSetStreamTimeoutSeconds: (Int) -> Unit,
+    onSetTimeoutAction: (TimeoutAction) -> Unit
 ) {
     val qualities = listOf(
         PlayerOption(0, stringResource(R.string.settings_quality_auto), stringResource(R.string.settings_quality_auto_desc), Icons.Default.AutoAwesome),
@@ -658,6 +728,23 @@ private fun PlayerSettingsSubScreen(
                             label = stringResource(R.string.settings_timeout_seconds, sec),
                             selected = settings.streamTimeoutSeconds == sec,
                             onClick = { onSetStreamTimeoutSeconds(sec) },
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+            }
+
+            item { GroupTitle(stringResource(R.string.settings_timeout_action)) }
+            item {
+                ChoiceCard(icon = Icons.Default.Dns, description = stringResource(R.string.settings_timeout_action_desc)) {
+                    listOf(
+                        TimeoutAction.ASK to stringResource(R.string.settings_timeout_action_ask),
+                        TimeoutAction.AUTO_SWITCH to stringResource(R.string.settings_timeout_action_auto)
+                    ).forEach { (action, label) ->
+                        ChoicePill(
+                            label = label,
+                            selected = settings.timeoutAction == action,
+                            onClick = { onSetTimeoutAction(action) },
                             modifier = Modifier.weight(1f)
                         )
                     }

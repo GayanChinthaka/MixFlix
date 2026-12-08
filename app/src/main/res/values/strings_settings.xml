@@ -63,7 +63,17 @@
     <string name="settings_default_quality">Default Video Quality</string>
     <string name="settings_subtitle_language">Preferred Subtitle Language</string>
     <string name="settings_stream_timeout">Stream Load Timeout</string>
-    <string name="settings_stream_timeout_desc">Wait time per server before trying the next server (increase for slower internet or TV)</string>
+    <string name="settings_stream_timeout_desc">How long to wait for a server to find the video (increase for slower internet or TV)</string>
+    <string name="settings_timeout_action">When a Server Is Slow</string>
+    <string name="settings_timeout_action_desc">Ask me: keep the server loading and let me wait longer or choose another server. Switch automatically: go to the next server.</string>
+    <string name="settings_timeout_action_ask">Ask me</string>
+    <string name="settings_timeout_action_auto">Switch automatically</string>
+    <string name="settings_preferred_server">Preferred Server</string>
+    <string name="settings_preferred_server_desc">The server to try first. If it does not work, the other servers are used.</string>
+    <string name="settings_preferred_server_auto">Automatic</string>
+    <string name="settings_preferred_server_auto_desc">The server that worked last time</string>
+    <string name="settings_preferred_server_movies_only">Movies only</string>
+    <string name="settings_preferred_server_tv_only">TV shows only</string>
     <string name="settings_timeout_seconds">%1$ds</string>
 
     <!-- Settings: connect device (TV side) -->

@@ -15,10 +15,11 @@
     <string name="search_error_title">Search did not work</string>
     <string name="season_load_error">Could not load this season. %1$s</string>
 
+    <string name="player_error_offline">Could not connect to the internet. Check your connection, then tap Retry.</string>
     <string name="player_error_connection">The connection dropped while playing. Check your internet, then tap Retry.</string>
     <string name="player_error_server">This video would not play from any server. Tap Retry to try again.</string>
     <string name="player_error_format">This video uses a format this device cannot play.</string>
-    <string name="player_error_not_found">This video was not found on any server. It may not be released yet, or the servers may be busy. Tap Retry to try again.</string>
+    <string name="player_error_not_found">This video was not found on any server. It may not be released yet, or the servers may be busy. Tap Retry to try again, or choose a server.</string>
     <string name="player_error_code">Error code: %1$s</string>
 
     <string name="tv_discovery_failed">Could not search for TVs on this Wi-Fi (code %1$d). Turn Wi-Fi off and on, then tap refresh.</string>

@@ -63,6 +63,7 @@ import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay10
+import androidx.compose.material.icons.filled.Dns
 import androidx.compose.material.icons.filled.SkipNext
 import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.ClosedCaptionDisabled
@@ -89,6 +90,7 @@ import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -140,6 +142,7 @@ import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
 import com.pokerlanka.mixflix.core.model.StreamResult
 import com.pokerlanka.mixflix.core.model.SubtitleTrack
+import com.pokerlanka.mixflix.core.network.ConnectivityCheck
 import com.pokerlanka.mixflix.core.network.NetworkModule
 import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.util.AppLog
@@ -196,6 +199,7 @@ fun VideoPlayerScreen(
     hasNextEpisode: Boolean = false,
     isInPipMode: Boolean = false,
     streamTimeoutSeconds: Int = 15,
+    timeoutAction: TimeoutAction = TimeoutAction.ASK,
     defaultQualityHeight: Int = 0,
     defaultSubtitleLang: String = "si",
     hasPairedTv: Boolean = false,
@@ -227,6 +231,13 @@ fun VideoPlayerScreen(
     var allServersFailedError by remember { mutableStateOf<Int?>(null) }
     var playerError by remember(streamResult, selectedServerIndex, retryNonce) { mutableStateOf<Int?>(null) }
     var playerErrorCode by remember(streamResult, selectedServerIndex, retryNonce) { mutableStateOf<String?>(null) }
+    // What happened on each server in this session, by index. A new episode starts afresh.
+    val serverStatuses = remember(candidateServers) { mutableStateMapOf<Int, ServerStatus>() }
+    // The current server has found no stream in time, and the viewer is asked what to do.
+    var timeoutPromptVisible by remember(selectedServerIndex, retryNonce) { mutableStateOf(false) }
+    // Restarts the load timer when the viewer chooses to keep waiting.
+    var waitNonce by remember { mutableIntStateOf(0) }
+    var showServerPicker by remember { mutableStateOf(false) }
 
     var qualityOptions by remember { mutableStateOf<List<VideoQualityOption>>(emptyList()) }
     var selectedQualityHeight by remember { mutableIntStateOf(defaultQualityHeight) }
@@ -296,23 +307,45 @@ fun VideoPlayerScreen(
         if (preparedStream != null && exoPlayer.currentPosition > 0L) exoPlayer.currentPosition
         else initialPositionMs
 
-    fun advanceOrFail(reason: String) {
-        if (selectedServerIndex + 1 < candidateServers.size) {
-            latestOnSwitchServer(selectedServerIndex + 1, resumePositionForSwitch())
+    /** Marks the current server with [status] and moves on to a server not tried yet. */
+    fun advanceOrFail(reason: String, status: ServerStatus = ServerStatus.FAILED) {
+        serverStatuses[selectedServerIndex] = status
+        val next = ServerFailover.nextUntried(selectedServerIndex, candidateServers.size, serverStatuses)
+        if (next != null) {
+            latestOnSwitchServer(next, resumePositionForSwitch())
         } else {
             AppLog.w("All ${candidateServers.size} servers failed; last reason: $reason")
             allServersFailedError = R.string.player_error_not_found
         }
     }
 
-    // A stream that was found but will not play: move on to the next server while there is one.
+    /**
+     * Loads server [index] from the start: a different server, or the current one again.
+     * Clears any error and its old status, so it counts as not tried yet.
+     */
+    fun switchToServer(index: Int) {
+        val resumeAt = resumePositionForSwitch()
+        showServerPicker = false
+        timeoutPromptVisible = false
+        allServersFailedError = null
+        playerError = null
+        serverStatuses.remove(index)
+        retryNonce++
+        latestOnSwitchServer(index, resumeAt)
+    }
+
+    // A stream that was found but will not play. On a dropped or slow connection, the viewer
+    // chooses what to do when the setting says ask. Otherwise move on to the next server.
     val latestOnPlaybackFailed by rememberUpdatedState<(PlaybackException) -> Unit> { error ->
         AppLog.w(
             "Playback failed on ${candidateServers.getOrNull(selectedServerIndex)?.first}: ${error.errorCodeName}",
             error
         )
-        if (selectedServerIndex + 1 < candidateServers.size) {
-            advanceOrFail("Playback failed (${error.errorCodeName}).")
+        val askViewer = timeoutAction == TimeoutAction.ASK && ErrorMessages.isConnectionProblem(error)
+        serverStatuses[selectedServerIndex] = ServerStatus.FAILED
+        val next = ServerFailover.nextUntried(selectedServerIndex, candidateServers.size, serverStatuses)
+        if (next != null && !askViewer) {
+            latestOnSwitchServer(next, resumePositionForSwitch())
         } else {
             playerError = ErrorMessages.forPlayback(error)
             playerErrorCode = error.errorCodeName
@@ -350,15 +383,25 @@ fun VideoPlayerScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Auto-failover if stream URL isn't found within configured timeout
-    LaunchedEffect(selectedServerIndex, streamResult, retryNonce, streamTimeoutSeconds) {
-        if (streamResult == null && allServersFailedError == null) {
+    // No stream within the load timeout: ask the viewer, or move on to the next server.
+    // When asked, the server keeps loading in the background and can still find the stream.
+    LaunchedEffect(selectedServerIndex, streamResult, retryNonce, waitNonce, streamTimeoutSeconds) {
+        if (streamResult == null && allServersFailedError == null && playerError == null) {
             delay(streamTimeoutSeconds.coerceAtLeast(5) * 1000L)
-            if (streamResult == null && allServersFailedError == null) {
+            if (streamResult == null && allServersFailedError == null && playerError == null) {
                 AppLog.w("No stream from ${candidateServers.getOrNull(selectedServerIndex)?.first} within ${streamTimeoutSeconds}s")
-                advanceOrFail("no stream within ${streamTimeoutSeconds}s")
+                if (timeoutAction == TimeoutAction.ASK) {
+                    serverStatuses[selectedServerIndex] = ServerStatus.TIMED_OUT
+                    timeoutPromptVisible = true
+                } else {
+                    advanceOrFail("no stream within ${streamTimeoutSeconds}s", ServerStatus.TIMED_OUT)
+                }
             }
         }
+    }
+
+    LaunchedEffect(streamResult) {
+        if (streamResult != null) serverStatuses[selectedServerIndex] = ServerStatus.WORKED
     }
 
     // Subtitles attached to the prepared media. Subtitles that arrive after playback starts
@@ -384,6 +427,34 @@ fun VideoPlayerScreen(
     var showSubtitleOptions by remember { mutableStateOf(false) }
     var showSubtitleList by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
+
+    // The server load in progress; a check that finishes after a switch must not act on it.
+    val currentServerLoad by rememberUpdatedState(selectedServerIndex to retryNonce)
+
+    /**
+     * A server page failed to load. When the error is one a broken connection also gives,
+     * check the internet first: without it, every other server would fail the same way, so
+     * stop and tell the viewer instead of marking them all as failed.
+     */
+    fun onServerLoadError(reason: String) {
+        if (!ConnectivityCheck.isNetworkError(reason)) {
+            advanceOrFail(reason)
+            return
+        }
+        val load = selectedServerIndex to retryNonce
+        coroutineScope.launch {
+            val online = ConnectivityCheck.isOnline(context)
+            if (currentServerLoad != load) return@launch
+            if (online) {
+                advanceOrFail(reason)
+            } else {
+                AppLog.w("No internet connection while loading ${candidateServers.getOrNull(selectedServerIndex)?.first}: $reason")
+                timeoutPromptVisible = false
+                playerError = R.string.player_error_offline
+                playerErrorCode = reason
+            }
+        }
+    }
 
     /** The original of an attached subtitle: itself, unless it is an adjusted copy. */
     fun originalOf(track: SubtitleTrack): SubtitleTrack = adjustedOriginals[track.url] ?: track
@@ -871,7 +942,7 @@ fun VideoPlayerScreen(
                                 targetUrl = activeServer.second,
                                 sourceLabel = activeServer.first,
                                 onStreamDetected = onStreamExtracted,
-                                onLoadError = { err -> advanceOrFail(err) }
+                                onLoadError = { err -> onServerLoadError(err) }
                             )
                         }
                     },
@@ -922,30 +993,59 @@ fun VideoPlayerScreen(
                     Spacer(modifier = Modifier.height(12.dp))
                     if (streamResult == null) {
                         val serverName = candidateServers.getOrNull(selectedServerIndex)?.first.orEmpty()
-                        Text(
-                            text = stringResource(
-                                R.string.player_finding_stream,
-                                serverName,
-                                selectedServerIndex + 1,
-                                candidateServers.size
-                            ),
-                            color = Color.White,
-                            fontSize = 14.sp
-                        )
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                            if (selectedServerIndex + 1 < candidateServers.size) {
+                        if (timeoutPromptVisible) {
+                            // The server keeps loading behind this prompt, so it can still find the video.
+                            val keepWaitingFocus = remember { FocusRequester() }
+                            LaunchedEffect(Unit) {
+                                delay(80L)
+                                runCatching { keepWaitingFocus.requestFocus() }
+                            }
+                            Text(
+                                text = stringResource(R.string.player_server_slow, serverName),
+                                color = Color.White,
+                                fontSize = 14.sp,
+                                textAlign = TextAlign.Center,
+                                modifier = Modifier.padding(horizontal = 24.dp)
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 FocusablePlayerPill(
-                                    onClick = { latestOnSwitchServer(selectedServerIndex + 1, resumePositionForSwitch()) },
-                                    containerColor = Color.White.copy(alpha = 0.12f)
+                                    onClick = {
+                                        serverStatuses.remove(selectedServerIndex)
+                                        timeoutPromptVisible = false
+                                        waitNonce++
+                                    },
+                                    modifier = Modifier.focusRequester(keepWaitingFocus),
+                                    containerColor = Color(0xFFE50914)
                                 ) {
-                                    Icon(Icons.Default.SkipNext, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+                                    Icon(Icons.Default.Schedule, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text(stringResource(R.string.player_try_next_server), color = Color.White, fontSize = 13.sp)
+                                    Text(stringResource(R.string.player_keep_waiting), color = Color.White, fontSize = 13.sp)
+                                }
+                                ChangeServerPill(onClick = { showServerPicker = true })
+                                FocusablePlayerPill(onClick = onBack, containerColor = Color.White.copy(alpha = 0.12f)) {
+                                    Text(stringResource(R.string.player_cancel), color = Color.White, fontSize = 13.sp)
                                 }
                             }
-                            FocusablePlayerPill(onClick = onBack, containerColor = Color.White.copy(alpha = 0.12f)) {
-                                Text(stringResource(R.string.player_cancel), color = Color.White, fontSize = 13.sp)
+                        } else {
+                            Text(
+                                text = stringResource(
+                                    R.string.player_finding_stream,
+                                    serverName,
+                                    selectedServerIndex + 1,
+                                    candidateServers.size
+                                ),
+                                color = Color.White,
+                                fontSize = 14.sp
+                            )
+                            Spacer(modifier = Modifier.height(16.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                if (candidateServers.size > 1) {
+                                    ChangeServerPill(onClick = { showServerPicker = true })
+                                }
+                                FocusablePlayerPill(onClick = onBack, containerColor = Color.White.copy(alpha = 0.12f)) {
+                                    Text(stringResource(R.string.player_cancel), color = Color.White, fontSize = 13.sp)
+                                }
                             }
                         }
                     } else {
@@ -1569,9 +1669,13 @@ fun VideoPlayerScreen(
 
         if (activeError != null) {
             val retryFocusRequester = remember { FocusRequester() }
+            val changeServerFocusRequester = remember { FocusRequester() }
             val backFocusRequester = remember { FocusRequester() }
             var retryFocused by remember { mutableStateOf(false) }
+            var changeServerFocused by remember { mutableStateOf(false) }
             var backFocused by remember { mutableStateOf(false) }
+            // A session error from the app (not from a server) has no servers to choose from.
+            val canChangeServer = errorMessage == null && candidateServers.isNotEmpty()
 
             LaunchedEffect(activeError) {
                 delay(80L)
@@ -1600,15 +1704,22 @@ fun VideoPlayerScreen(
                             border = if (retryFocused) BorderStroke(2.5.dp, Color.White) else null,
                             modifier = Modifier
                                 .focusRequester(retryFocusRequester)
-                                .focusProperties { right = backFocusRequester }
+                                .focusProperties {
+                                    right = if (canChangeServer) changeServerFocusRequester else backFocusRequester
+                                }
                                 .onFocusChanged { retryFocused = it.isFocused }
                                 .focusable()
                                 .clickable {
-                                    val resumeAt = resumePositionForSwitch()
-                                    allServersFailedError = null
-                                    playerError = null
-                                    retryNonce++
-                                    onSwitchServer(0, resumeAt)
+                                    when {
+                                        errorMessage != null -> onRetry()
+                                        // Every server failed: start again from the first one.
+                                        allServersFailedError != null -> {
+                                            serverStatuses.clear()
+                                            switchToServer(0)
+                                        }
+                                        // The video stopped on this server: load it again here.
+                                        else -> switchToServer(selectedServerIndex)
+                                    }
                                 }
                         ) {
                             Text(
@@ -1618,13 +1729,39 @@ fun VideoPlayerScreen(
                                 modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
                             )
                         }
+                        if (canChangeServer) {
+                            Surface(
+                                color = if (changeServerFocused) Color(0xFF3A3A48) else Color(0xFF1F1F28),
+                                shape = RoundedCornerShape(10.dp),
+                                border = BorderStroke(
+                                    if (changeServerFocused) 2.5.dp else 1.dp,
+                                    if (changeServerFocused) Color.White else Color.Gray
+                                ),
+                                modifier = Modifier
+                                    .focusRequester(changeServerFocusRequester)
+                                    .focusProperties {
+                                        left = retryFocusRequester
+                                        right = backFocusRequester
+                                    }
+                                    .onFocusChanged { changeServerFocused = it.isFocused }
+                                    .focusable()
+                                    .clickable { showServerPicker = true }
+                            ) {
+                                Text(
+                                    stringResource(R.string.player_change_server),
+                                    color = Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    modifier = Modifier.padding(horizontal = 24.dp, vertical = 12.dp)
+                                )
+                            }
+                        }
                         Surface(
                             color = if (backFocused) Color(0xFF3A3A48) else Color(0xFF1F1F28),
                             shape = RoundedCornerShape(10.dp),
                             border = BorderStroke(if (backFocused) 2.5.dp else 1.dp, if (backFocused) Color.White else Color.Gray),
                             modifier = Modifier
                                 .focusRequester(backFocusRequester)
-                                .focusProperties { left = retryFocusRequester }
+                                .focusProperties { left = if (canChangeServer) changeServerFocusRequester else retryFocusRequester }
                                 .onFocusChanged { backFocused = it.isFocused }
                                 .focusable()
                                 .clickable { onBack() }
@@ -1639,6 +1776,16 @@ fun VideoPlayerScreen(
                     }
                 }
             }
+        }
+
+        if (showServerPicker) {
+            ServerPickerDialog(
+                servers = candidateServers.map { it.first },
+                currentIndex = selectedServerIndex,
+                statuses = serverStatuses,
+                onSelect = { idx -> switchToServer(idx) },
+                onDismiss = { showServerPicker = false }
+            )
         }
     }
 }
@@ -1833,6 +1980,100 @@ private fun FocusablePlayerPill(
             verticalAlignment = Alignment.CenterVertically
         ) {
             content()
+        }
+    }
+}
+
+@Composable
+private fun ChangeServerPill(onClick: () -> Unit) {
+    FocusablePlayerPill(onClick = onClick, containerColor = Color.White.copy(alpha = 0.12f)) {
+        Icon(Icons.Default.Dns, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(stringResource(R.string.player_change_server), color = Color.White, fontSize = 13.sp)
+    }
+}
+
+/** Lists this session's servers with what happened on each, so the viewer can pick one. */
+@Composable
+private fun ServerPickerDialog(
+    servers: List<String>,
+    currentIndex: Int,
+    statuses: Map<Int, ServerStatus>,
+    onSelect: (Int) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val currentFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        delay(60L)
+        runCatching { currentFocus.requestFocus() }
+    }
+    Dialog(onDismissRequest = onDismiss) {
+        Surface(
+            color = Color(0xFF181822),
+            shape = RoundedCornerShape(14.dp),
+            modifier = Modifier.width(360.dp)
+        ) {
+            Column(modifier = Modifier.padding(16.dp)) {
+                Text(stringResource(R.string.player_server_picker_title), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                Spacer(Modifier.height(4.dp))
+                Text(stringResource(R.string.player_server_picker_hint), color = Color.Gray, fontSize = 12.sp)
+                Spacer(Modifier.height(10.dp))
+                // Not lazy: every row must exist so the current server can take focus.
+                Column(
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .heightIn(max = 280.dp)
+                        .verticalScroll(rememberScrollState())
+                ) {
+                    servers.forEachIndexed { idx, label ->
+                        val isCurrent = idx == currentIndex
+                        val (statusRes, statusColor) = when (statuses[idx]) {
+                            null -> if (isCurrent) R.string.player_server_status_loading to Color.LightGray
+                                else R.string.player_server_status_untried to Color.Gray
+                            ServerStatus.WORKED -> (if (isCurrent) R.string.player_server_status_playing
+                                else R.string.player_server_status_worked) to Color(0xFF66BB6A)
+                            ServerStatus.TIMED_OUT -> (if (isCurrent) R.string.player_server_status_slow_loading
+                                else R.string.player_server_status_slow) to Color(0xFFFFB74D)
+                            ServerStatus.FAILED -> R.string.player_server_status_failed to Color(0xFFEF5350)
+                        }
+                        var itemFocused by remember { mutableStateOf(false) }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .then(if (isCurrent) Modifier.focusRequester(currentFocus) else Modifier)
+                                .background(
+                                    if (itemFocused) Color.White.copy(alpha = 0.18f) else Color.Transparent,
+                                    RoundedCornerShape(8.dp)
+                                )
+                                .onFocusChanged { itemFocused = it.isFocused }
+                                .focusable()
+                                .onKeyEvent { ev ->
+                                    if (ev.nativeKeyEvent.action == KeyEvent.ACTION_DOWN &&
+                                        (ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_DPAD_CENTER ||
+                                            ev.nativeKeyEvent.keyCode == KeyEvent.KEYCODE_ENTER)
+                                    ) {
+                                        onSelect(idx)
+                                        true
+                                    } else false
+                                }
+                                .clickable { onSelect(idx) }
+                                .padding(vertical = 8.dp, horizontal = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            RadioButton(
+                                selected = isCurrent,
+                                onClick = null,
+                                colors = RadioButtonDefaults.colors(selectedColor = Color(0xFFE50914))
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Column {
+                                Text(label, color = Color.White, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                Text(stringResource(statusRes), color = statusColor, fontSize = 11.sp)
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

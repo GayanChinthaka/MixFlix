@@ -27,14 +27,20 @@ object EmbedUrlBuilder {
         season: Int,
         episode: Int,
         source: SourceProvider,
-        preferredLabel: String? = null
+        preferredLabels: List<String> = emptyList()
     ): List<Pair<String, String>> {
         val candidates = buildInDefaultOrder(mediaId, mediaType, season, episode, source)
-        if (preferredLabel == null) return candidates
-        // Try the server that worked last time first; keep the rest in their usual order.
-        val (preferred, others) = candidates.partition { it.first == preferredLabel }
-        return preferred + others
+        // Servers in preferredLabels go first, in that order (the viewer's chosen server, then
+        // the one that worked last time). The rest keep their usual order. A label this media
+        // type does not have is ignored.
+        val preferred = preferredLabels.distinct().mapNotNull { label -> candidates.firstOrNull { it.first == label } }
+        return preferred + (candidates - preferred.toSet())
     }
+
+    /** The server names of [source] for [mediaType], in their usual order. */
+    fun serverLabels(source: SourceProvider, mediaType: MediaType): List<String> =
+        buildInDefaultOrder(mediaId = 0, mediaType = mediaType, season = 1, episode = 1, source = source)
+            .map { it.first }
 
     private fun buildInDefaultOrder(
         mediaId: Int,

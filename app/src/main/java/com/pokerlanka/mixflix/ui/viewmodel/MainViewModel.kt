@@ -23,6 +23,7 @@ import com.pokerlanka.mixflix.core.network.SubtitleRepository
 import com.pokerlanka.mixflix.core.network.TmdbRepository
 import com.pokerlanka.mixflix.core.network.YtsRepository
 import com.pokerlanka.mixflix.core.player.EmbedUrlBuilder
+import com.pokerlanka.mixflix.core.player.TimeoutAction
 import com.pokerlanka.mixflix.core.remote.PlayOnTvRequest
 import com.pokerlanka.mixflix.core.remote.PhoneRemoteClient
 import com.pokerlanka.mixflix.core.remote.TvRemoteServer
@@ -654,7 +655,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 season = season,
                 episode = episode,
                 source = effectiveSource,
-                preferredLabel = currentSettings.lastGoodServers[effectiveSource.name]
+                preferredLabels = listOfNotNull(
+                    currentSettings.preferredServers[effectiveSource.name],
+                    currentSettings.lastGoodServers[effectiveSource.name]
+                )
             )
 
             _playerState.value = PlayerSessionState(
@@ -835,6 +839,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setThemeMode(mode: ThemeMode) = viewModelScope.launch { settingsRepo.setThemeMode(mode) }
     fun setAutoCheckUpdates(enabled: Boolean) = viewModelScope.launch { settingsRepo.setAutoCheckUpdates(enabled) }
     fun setStreamTimeoutSeconds(seconds: Int) = viewModelScope.launch { settingsRepo.setStreamTimeoutSeconds(seconds) }
+    fun setTimeoutAction(action: TimeoutAction) = viewModelScope.launch { settingsRepo.setTimeoutAction(action) }
+    fun setPreferredServer(source: SourceProvider, serverLabel: String?) =
+        viewModelScope.launch { settingsRepo.setPreferredServer(source, serverLabel) }
     fun disconnectTvClients() { tvRemoteServer?.disconnectAll() }
 
     fun pairWithTv(host: String, port: Int, pin: String) {

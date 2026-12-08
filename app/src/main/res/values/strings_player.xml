@@ -1,7 +1,18 @@
 <resources>
     <!-- Video player -->
     <string name="player_finding_stream">Finding stream on %1$s (%2$d/%3$d)…</string>
-    <string name="player_try_next_server">Try next server</string>
+    <string name="player_change_server">Change server</string>
+    <string name="player_keep_waiting">Keep waiting</string>
+    <string name="player_server_slow">%1$s is slow to find the video. Your internet may be slow. Wait longer, or choose another server.</string>
+    <string name="player_server_picker_title">Choose a server</string>
+    <string name="player_server_picker_hint">A slow server can still work if you give it more time.</string>
+    <string name="player_server_status_loading">Loading now</string>
+    <string name="player_server_status_slow_loading">Slow, still loading</string>
+    <string name="player_server_status_playing">Playing now</string>
+    <string name="player_server_status_worked">Found the video</string>
+    <string name="player_server_status_slow">Slow: no video within the time limit</string>
+    <string name="player_server_status_failed">Did not work</string>
+    <string name="player_server_status_untried">Not tried yet</string>
     <string name="player_cancel">Cancel</string>
     <string name="player_buffering">Buffering...</string>
     <string name="player_unlock">Unlock</string>
