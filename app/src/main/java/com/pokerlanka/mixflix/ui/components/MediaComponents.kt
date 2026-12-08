@@ -23,6 +23,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BrokenImage
 import androidx.compose.material.icons.filled.CastConnected
 import androidx.compose.material.icons.filled.Forward10
+import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.Replay10
 import androidx.compose.material.icons.filled.Stop
@@ -44,7 +45,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
@@ -70,7 +79,10 @@ import com.pokerlanka.mixflix.ui.theme.MoviepireRed
  *
  * @param progress watched fraction (0..1) for Continue Watching, or null for no bar.
  * @param secondaryText line under the title; defaults to the release year.
- * @param onRemove when set, a long press offers to remove the card (Continue Watching).
+ * @param onRemove when set, the card has a menu with one item, [removeLabel], that calls it.
+ *   A long press opens the menu; on a TV remote, holding OK or pressing Menu does.
+ * @param showMenuButton also show a ⋮ button next to the title (touch screens), so the menu
+ *   can be found without knowing about the long press.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -80,10 +92,17 @@ fun MediaPosterCard(
     progress: Float? = null,
     secondaryText: String? = null,
     onRemove: (() -> Unit)? = null,
+    removeLabel: String? = null,
+    showMenuButton: Boolean = false,
     onClick: () -> Unit
 ) {
     var isFocused by remember { mutableStateOf(false) }
     var showMenu by remember { mutableStateOf(false) }
+    // Set when the menu was opened from the remote, so its item takes focus straight away.
+    var menuFromKey by remember { mutableStateOf(false) }
+    // OK has been held long enough: open the menu on release instead of the title.
+    var heldForMenu by remember { mutableStateOf(false) }
+    val longPressMs = LocalViewConfiguration.current.longPressTimeoutMillis
     val scale by animateFloatAsState(if (isFocused) 1.07f else 1f, label = "cardScale")
     val isUpcoming = remember(item.releaseDate) { ReleaseDates.isUpcoming(item.releaseDate) }
 
@@ -91,6 +110,42 @@ fun MediaPosterCard(
         modifier = Modifier
             .width(cardWidth)
             .scale(scale)
+            .then(
+                // combinedClickable in this Compose version has no long press for keys, so a
+                // held OK on a remote would only open the title. Handle OK here instead.
+                if (onRemove == null) Modifier else Modifier.onPreviewKeyEvent { event ->
+                    val native = event.nativeKeyEvent
+                    when {
+                        // Keys on the ⋮ button inside the card are for that button.
+                        !isFocused -> false
+                        event.key == Key.Menu -> {
+                            if (event.type == KeyEventType.KeyUp) {
+                                menuFromKey = true
+                                showMenu = true
+                            }
+                            true
+                        }
+                        event.key != Key.DirectionCenter && event.key != Key.Enter &&
+                            event.key != Key.NumPadEnter -> false
+                        event.type == KeyEventType.KeyDown -> {
+                            if (native.repeatCount == 0) heldForMenu = false
+                            else if (native.eventTime - native.downTime >= longPressMs) heldForMenu = true
+                            true
+                        }
+                        event.type == KeyEventType.KeyUp -> {
+                            if (heldForMenu) {
+                                heldForMenu = false
+                                menuFromKey = true
+                                showMenu = true
+                            } else {
+                                onClick()
+                            }
+                            true
+                        }
+                        else -> false
+                    }
+                }
+            )
             .onFocusChanged { isFocused = it.isFocused }
             .focusable()
             .combinedClickable(
@@ -169,37 +224,74 @@ fun MediaPosterCard(
                             .height(4.dp)
                     )
                 }
-                if (onRemove != null) {
-                    DropdownMenu(expanded = showMenu, onDismissRequest = { showMenu = false }) {
-                        DropdownMenuItem(
-                            text = { Text(stringResource(R.string.card_remove_from_continue_watching)) },
-                            onClick = {
-                                showMenu = false
-                                onRemove()
-                            }
+            }
+        }
+        Spacer(modifier = Modifier.height(6.dp))
+        Box {
+            Row(verticalAlignment = Alignment.Top) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = item.title,
+                        color = if (isFocused) TextPrimary else TextSecondary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val secondLine = secondaryText ?: item.releaseYear
+                    if (secondLine.isNotBlank()) {
+                        Text(
+                            text = secondLine,
+                            color = TextMuted,
+                            fontSize = 11.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                if (onRemove != null && showMenuButton) {
+                    IconButton(
+                        onClick = { showMenu = true },
+                        modifier = Modifier.size(28.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.MoreVert,
+                            contentDescription = stringResource(R.string.card_more_options),
+                            tint = TextMuted,
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
             }
-        }
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = item.title,
-            color = if (isFocused) TextPrimary else TextSecondary,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        val secondLine = secondaryText ?: item.releaseYear
-        if (secondLine.isNotBlank()) {
-            Text(
-                text = secondLine,
-                color = TextMuted,
-                fontSize = 11.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (onRemove != null) {
+                val itemFocus = remember { FocusRequester() }
+                DropdownMenu(
+                    expanded = showMenu,
+                    onDismissRequest = {
+                        showMenu = false
+                        menuFromKey = false
+                    }
+                ) {
+                    DropdownMenuItem(
+                        text = { Text(removeLabel ?: stringResource(R.string.card_remove_from_continue_watching)) },
+                        onClick = {
+                            showMenu = false
+                            menuFromKey = false
+                            onRemove()
+                        },
+                        modifier = Modifier.focusRequester(itemFocus)
+                    )
+                }
+                if (showMenu && menuFromKey) {
+                    androidx.compose.runtime.LaunchedEffect(Unit) {
+                        // The menu opens in its own window: wait until its item can take focus.
+                        repeat(10) {
+                            androidx.compose.runtime.withFrameNanos { }
+                            if (runCatching { itemFocus.requestFocus() }.isSuccess) return@LaunchedEffect
+                        }
+                    }
+                }
+            }
         }
     }
 }

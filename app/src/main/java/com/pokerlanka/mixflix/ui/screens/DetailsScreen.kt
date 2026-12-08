@@ -4,6 +4,9 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsFocusedAsState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -24,12 +27,14 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Bookmark
-import androidx.compose.material.icons.filled.BookmarkBorder
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.outlined.BookmarkBorder
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Replay
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.CalendarMonth
+import androidx.compose.material.icons.outlined.CheckCircle
 import androidx.compose.material.icons.outlined.Event
 import androidx.compose.material.icons.outlined.Language
 import androidx.compose.material.icons.outlined.Schedule
@@ -44,12 +49,18 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.FirstBaseline
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -62,6 +73,7 @@ import com.pokerlanka.mixflix.ui.theme.AppBackground
 import com.pokerlanka.mixflix.ui.theme.AppBorder
 import com.pokerlanka.mixflix.ui.theme.AppGold
 import com.pokerlanka.mixflix.ui.theme.AppInfo
+import com.pokerlanka.mixflix.ui.theme.AppSuccess
 import com.pokerlanka.mixflix.ui.theme.AppSurface
 import com.pokerlanka.mixflix.ui.theme.TextMuted
 import com.pokerlanka.mixflix.ui.theme.TextPrimary
@@ -80,12 +92,14 @@ import com.pokerlanka.mixflix.ui.viewmodel.DetailsUiState
 fun DetailsScreen(
     state: DetailsUiState,
     isSaved: Boolean,
+    isWatched: Boolean,
     isTv: Boolean = false,
     savedHistory: WatchHistoryEntity? = null,
     pairedTvName: String?,
     onBack: () -> Unit,
     onRetry: () -> Unit = {},
     onToggleWatchlist: (MediaDetails) -> Unit,
+    onToggleWatched: (MediaDetails) -> Unit,
     onSelectSeason: (Int) -> Unit,
     onPlayLocal: (MediaDetails, Int, Int, String?, Long?) -> Unit,
     onPlayOnTv: (MediaDetails, Int, Int) -> Unit
@@ -159,12 +173,51 @@ fun DetailsScreen(
 
                 item {
                     Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        Text(
-                            text = details.title,
-                            color = TextPrimary,
-                            fontSize = 26.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
+                        // The buttons line up with the middle of the title's first line, also
+                        // when a long title wraps: the title aligns by its baseline, and the
+                        // buttons' centre sits half a capital letter above that baseline.
+                        val titleSize = 26.sp
+                        val halfCapPx = with(LocalDensity.current) { (titleSize * 0.355f).roundToPx() }
+                        Row(modifier = Modifier.fillMaxWidth()) {
+                            Text(
+                                text = details.title,
+                                color = TextPrimary,
+                                fontSize = titleSize,
+                                lineHeight = 31.sp,
+                                fontWeight = FontWeight.ExtraBold,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .alignBy(FirstBaseline)
+                            )
+                            Spacer(Modifier.width(10.dp))
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.alignBy { it.measuredHeight / 2 + halfCapPx }
+                            ) {
+                                ListToggle(
+                                    selected = isSaved,
+                                    icon = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                                    accent = MoviepireRed,
+                                    description = stringResource(
+                                        if (isSaved) R.string.details_remove_from_watchlist else R.string.details_add_to_watchlist
+                                    ),
+                                    onClick = { onToggleWatchlist(details) }
+                                )
+                                ListToggle(
+                                    selected = isWatched,
+                                    icon = if (isWatched) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
+                                    accent = AppSuccess,
+                                    description = stringResource(
+                                        if (isWatched) R.string.details_mark_not_watched else R.string.details_mark_watched
+                                    ),
+                                    onClick = { onToggleWatched(details) }
+                                )
+                            }
+                        }
+                        if (isWatched) {
+                            Spacer(Modifier.height(8.dp))
+                            WatchedTag()
+                        }
                         Spacer(Modifier.height(6.dp))
                         val isUpcoming = ReleaseDates.isUpcoming(details.releaseDate)
                         val comingLabel = stringResource(R.string.coming_on_date, ReleaseDates.display(details.releaseDate))
@@ -183,7 +236,7 @@ fun DetailsScreen(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = if (isTv) Modifier.widthIn(max = 460.dp) else Modifier.fillMaxWidth()
                         ) {
-                            // Row 1: Primary Play / Continue + Always-Visible Bookmark button
+                            // Watch here: Continue and Play from Beginning share one line.
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -202,102 +255,74 @@ fun DetailsScreen(
                                     enabled = !isUpcoming,
                                     colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
                                     shape = RoundedCornerShape(10.dp),
+                                    contentPadding = PaddingValues(horizontal = 12.dp),
                                     modifier = Modifier.weight(1f).height(46.dp)
                                 ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null)
+                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    val playLabel = when {
+                                        isUpcoming -> stringResource(R.string.details_not_released)
+                                        canResume -> stringResource(R.string.details_continue_watching)
+                                        details.mediaType == MediaType.TV -> stringResource(R.string.details_play_season_first, state.selectedSeason)
+                                        else -> stringResource(R.string.details_play_now)
+                                    }
+                                    FittedLabel(
+                                        full = playLabel,
+                                        short = if (canResume && !isUpcoming) stringResource(R.string.details_continue_short) else playLabel,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+
+                                if (canResume) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onPlayLocal(
+                                                details,
+                                                state.selectedSeason,
+                                                firstEp?.episodeNumber ?: 1,
+                                                firstEpLabel,
+                                                0L
+                                            )
+                                        },
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, AppBorder),
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
+                                        modifier = Modifier.weight(1f).height(46.dp)
+                                    ) {
+                                        Icon(Icons.Default.Replay, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        FittedLabel(
+                                            full = stringResource(R.string.details_play_from_beginning),
+                                            short = stringResource(R.string.details_play_from_beginning_short),
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = TextPrimary
+                                        )
+                                    }
+                                }
+                            }
+
+                            // Watch on the paired TV.
+                            if (!pairedTvName.isNullOrBlank()) {
+                                Button(
+                                    onClick = {
+                                        onPlayOnTv(
+                                            details,
+                                            state.selectedSeason,
+                                            firstEp?.episodeNumber ?: 1
+                                        )
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F6FEB)),
+                                    shape = RoundedCornerShape(10.dp),
+                                    modifier = Modifier.fillMaxWidth().height(44.dp)
+                                ) {
+                                    Icon(Icons.Default.Cast, contentDescription = null, modifier = Modifier.size(18.dp))
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        text = when {
-                                            isUpcoming -> stringResource(R.string.details_not_released)
-                                            canResume -> stringResource(R.string.details_continue_watching)
-                                            details.mediaType == MediaType.TV -> stringResource(R.string.details_play_season_first, state.selectedSeason)
-                                            else -> stringResource(R.string.details_play_now)
-                                        },
+                                        text = stringResource(R.string.details_play_on_tv),
                                         fontWeight = FontWeight.Bold,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
-                                }
-
-                                OutlinedButton(
-                                    onClick = { onToggleWatchlist(details) },
-                                    shape = RoundedCornerShape(10.dp),
-                                    border = BorderStroke(1.dp, if (isSaved) MoviepireRed else AppBorder),
-                                    modifier = Modifier.height(46.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = if (isSaved) Icons.Default.Bookmark else Icons.Default.BookmarkBorder,
-                                        contentDescription = stringResource(R.string.details_bookmark),
-                                        tint = if (isSaved) MoviepireRed else TextPrimary,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = stringResource(if (isSaved) R.string.details_saved else R.string.details_save),
-                                        color = if (isSaved) MoviepireRed else TextPrimary,
-                                        fontSize = 13.sp,
-                                        maxLines = 1
-                                    )
-                                }
-                            }
-
-                            // Row 2: Play from Beginning & Play on TV (never squished)
-                            if (canResume || !pairedTvName.isNullOrBlank()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    if (canResume) {
-                                        OutlinedButton(
-                                            onClick = {
-                                                onPlayLocal(
-                                                    details,
-                                                    state.selectedSeason,
-                                                    firstEp?.episodeNumber ?: 1,
-                                                    firstEpLabel,
-                                                    0L
-                                                )
-                                            },
-                                            shape = RoundedCornerShape(10.dp),
-                                            border = BorderStroke(1.dp, AppBorder),
-                                            modifier = Modifier.weight(1f).height(44.dp)
-                                        ) {
-                                            Icon(Icons.Default.Replay, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(16.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                text = stringResource(R.string.details_play_from_beginning),
-                                                color = TextPrimary,
-                                                fontSize = 13.sp,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-
-                                    if (!pairedTvName.isNullOrBlank()) {
-                                        Button(
-                                            onClick = {
-                                                onPlayOnTv(
-                                                    details,
-                                                    state.selectedSeason,
-                                                    firstEp?.episodeNumber ?: 1
-                                                )
-                                            },
-                                            colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F6FEB)),
-                                            shape = RoundedCornerShape(10.dp),
-                                            modifier = Modifier.weight(1f).height(44.dp)
-                                        ) {
-                                            Icon(Icons.Default.Cast, contentDescription = null, modifier = Modifier.size(18.dp))
-                                            Spacer(Modifier.width(6.dp))
-                                            Text(
-                                                text = stringResource(R.string.details_play_on_tv),
-                                                fontWeight = FontWeight.Bold,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
                                 }
                             }
                         }
@@ -374,6 +399,91 @@ fun DetailsScreen(
                 }
             }
         }
+    }
+}
+
+/**
+ * A round on/off button next to the title, for the watchlist and the Watched mark.
+ * It fills with [accent] when on and gets a clear outline when a remote focuses it.
+ */
+@Composable
+private fun ListToggle(
+    selected: Boolean,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    accent: Color,
+    description: String,
+    onClick: () -> Unit
+) {
+    val interaction = remember { MutableInteractionSource() }
+    val focused by interaction.collectIsFocusedAsState()
+    Surface(
+        onClick = onClick,
+        shape = CircleShape,
+        color = if (selected) accent.copy(alpha = 0.14f) else Color.Transparent,
+        border = BorderStroke(
+            if (focused) 2.dp else 1.dp,
+            when {
+                focused -> TextPrimary
+                selected -> accent
+                else -> AppBorder
+            }
+        ),
+        interactionSource = interaction,
+        modifier = Modifier.size(44.dp)
+    ) {
+        Box(contentAlignment = Alignment.Center) {
+            Icon(
+                imageVector = icon,
+                contentDescription = description,
+                tint = if (selected) accent else TextPrimary,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+/**
+ * A one-line button label. Two buttons share a line, so on a narrow phone the full label
+ * may not fit: then [short] is shown instead of a cut-off [full].
+ */
+@Composable
+private fun FittedLabel(
+    full: String,
+    short: String,
+    fontWeight: FontWeight,
+    color: Color = Color.Unspecified
+) {
+    var useShort by remember(full) { mutableStateOf(false) }
+    Text(
+        text = if (useShort) short else full,
+        color = color,
+        fontWeight = fontWeight,
+        maxLines = 1,
+        softWrap = false,
+        overflow = TextOverflow.Ellipsis,
+        onTextLayout = { if (!useShort && it.hasVisualOverflow && short != full) useShort = true }
+    )
+}
+
+/** Shown under the title of a movie or series the viewer marked as watched. */
+@Composable
+private fun WatchedTag() {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = Modifier
+            .clip(RoundedCornerShape(50))
+            .background(AppSuccess.copy(alpha = 0.14f))
+            .border(1.dp, AppSuccess.copy(alpha = 0.6f), RoundedCornerShape(50))
+            .padding(horizontal = 10.dp, vertical = 4.dp)
+    ) {
+        Icon(Icons.Filled.CheckCircle, contentDescription = null, tint = AppSuccess, modifier = Modifier.size(14.dp))
+        Spacer(Modifier.width(5.dp))
+        Text(
+            text = stringResource(R.string.details_watched_tag),
+            color = AppSuccess,
+            fontSize = 12.sp,
+            fontWeight = FontWeight.SemiBold
+        )
     }
 }
 

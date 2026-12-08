@@ -25,7 +25,11 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.draw.clip
 import com.pokerlanka.mixflix.core.model.ReleaseDates
 import androidx.compose.ui.Alignment
@@ -48,6 +52,7 @@ import com.pokerlanka.mixflix.ui.components.MediaPosterCard
 import com.pokerlanka.mixflix.ui.theme.AppBackground
 import com.pokerlanka.mixflix.ui.theme.AppWarningContainer
 import com.pokerlanka.mixflix.ui.theme.OnAppWarningContainer
+import com.pokerlanka.mixflix.ui.theme.TextMuted
 import com.pokerlanka.mixflix.ui.theme.TextPrimary
 import com.pokerlanka.mixflix.ui.theme.TextSecondary
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
@@ -116,6 +121,7 @@ fun HomeScreen(
                     item {
                         ContinueWatchingRow(
                             history = history,
+                            isTv = isTv,
                             cardWidth = cardWidth,
                             onMediaClick = onMediaClick,
                             onRemove = onRemoveFromHistory
@@ -156,20 +162,36 @@ fun HomeScreen(
 @Composable
 private fun ContinueWatchingRow(
     history: List<WatchHistoryEntity>,
+    isTv: Boolean,
     cardWidth: androidx.compose.ui.unit.Dp,
     onMediaClick: (Int, MediaType) -> Unit,
     onRemove: (String) -> Unit
 ) {
+    var rowHasFocus by remember { mutableStateOf(false) }
     Column(modifier = Modifier.padding(top = 18.dp)) {
-        Text(
-            text = stringResource(R.string.home_continue_watching),
-            color = TextPrimary,
-            fontSize = 18.sp,
-            fontWeight = FontWeight.Bold,
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier.padding(horizontal = 16.dp)
-        )
+        ) {
+            Text(
+                text = stringResource(R.string.home_continue_watching),
+                color = TextPrimary,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold
+            )
+            // A remote has no long press to discover: say how to reach Remove.
+            if (isTv && rowHasFocus) {
+                Spacer(Modifier.width(12.dp))
+                Text(
+                    text = stringResource(R.string.tv_hold_for_options),
+                    color = TextMuted,
+                    fontSize = 12.sp
+                )
+            }
+        }
         Spacer(Modifier.height(10.dp))
         LazyRow(
+            modifier = Modifier.onFocusChanged { rowHasFocus = it.hasFocus },
             contentPadding = PaddingValues(horizontal = 16.dp),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -192,6 +214,7 @@ private fun ContinueWatchingRow(
                         stringResource(R.string.season_episode_short, entry.seasonNumber, entry.episodeNumber)
                     } else "",
                     onRemove = { onRemove(entry.key) },
+                    showMenuButton = !isTv,
                     onClick = { onMediaClick(entry.mediaId, type) }
                 )
             }

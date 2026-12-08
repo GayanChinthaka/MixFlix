@@ -66,6 +66,7 @@ import com.pokerlanka.mixflix.ui.screens.DetailsScreen
 import com.pokerlanka.mixflix.ui.screens.HomeScreen
 import com.pokerlanka.mixflix.ui.screens.SearchScreen
 import com.pokerlanka.mixflix.ui.screens.SettingsScreen
+import com.pokerlanka.mixflix.ui.screens.MyListSection
 import com.pokerlanka.mixflix.ui.screens.WatchlistScreen
 import com.pokerlanka.mixflix.core.settings.ThemeMode
 import com.pokerlanka.mixflix.ui.theme.AppBackground
@@ -80,7 +81,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 private enum class AppTab(@StringRes val labelRes: Int, val icon: ImageVector) {
     HOME(R.string.tab_home, Icons.Default.Home),
     SEARCH(R.string.tab_search, Icons.Default.Search),
-    WATCHLIST(R.string.tab_watchlist, Icons.Default.Bookmark),
+    WATCHLIST(R.string.tab_my_list, Icons.Default.Bookmark),
     SETTINGS(R.string.tab_settings, Icons.Default.Settings)
 }
 
@@ -225,6 +226,8 @@ private fun MoviepireRoot(
     // Saved across process death, so the app reopens where the viewer left it.
     var currentTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
     var selectedDetail by rememberSaveable { mutableStateOf<Pair<Int, MediaType>?>(null) }
+    // Kept here so coming back from a title shows the same list.
+    var myListSection by rememberSaveable { mutableStateOf(MyListSection.WATCHLIST) }
     androidx.compose.runtime.LaunchedEffect(deepLink) {
         val link = deepLink ?: return@LaunchedEffect
         if (viewModel.playerState.value.active) viewModel.closePlayer()
@@ -236,6 +239,7 @@ private fun MoviepireRoot(
     val homeState by viewModel.homeState.collectAsState()
     val history by viewModel.watchHistory.collectAsState()
     val watchlist by viewModel.watchlist.collectAsState()
+    val watched by viewModel.watched.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
     val searchResults by viewModel.searchResults.collectAsState()
     val isSearching by viewModel.isSearching.collectAsState()
@@ -357,6 +361,8 @@ private fun MoviepireRoot(
         }
         val isSavedFlow = remember(detailId, detailType) { viewModel.isInWatchlist(detailId, detailType) }
         val isSaved by isSavedFlow.collectAsState(initial = false)
+        val isWatchedFlow = remember(detailId, detailType) { viewModel.isWatched(detailId, detailType) }
+        val isWatched by isWatchedFlow.collectAsState(initial = false)
         val savedHistory = remember(history, detailId, detailType) {
             history.firstOrNull { it.key == "${detailType.apiPath}_$detailId" }
         }
@@ -364,12 +370,31 @@ private fun MoviepireRoot(
         DetailsScreen(
             state = detailsState,
             isSaved = isSaved,
+            isWatched = isWatched,
             isTv = isTv,
             savedHistory = savedHistory,
             pairedTvName = pairedTvName,
             onBack = { selectedDetail = null },
             onRetry = { viewModel.loadDetails(detailId, detailType) },
-            onToggleWatchlist = { viewModel.toggleWatchlist(it) },
+            // A title is on the watchlist or watched, not both: say when one clears the other.
+            onToggleWatchlist = {
+                val message = when {
+                    isSaved -> R.string.toast_removed_from_watchlist
+                    isWatched -> R.string.toast_added_to_watchlist_was_watched
+                    else -> R.string.toast_added_to_watchlist
+                }
+                viewModel.toggleWatchlist(it)
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            },
+            onToggleWatched = {
+                val message = when {
+                    isWatched -> R.string.toast_removed_from_watched
+                    isSaved -> R.string.toast_marked_watched_was_listed
+                    else -> R.string.toast_marked_watched
+                }
+                viewModel.toggleWatched(it)
+                Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+            },
             onSelectSeason = { seasonNum -> viewModel.selectSeason(detailId, seasonNum) },
             onPlayLocal = { details, season, ep, epLabel, resumePosMs ->
                 viewModel.playOnThisDevice(
@@ -449,9 +474,14 @@ private fun MoviepireRoot(
                     onMediaClick = openDetails
                 )
                 AppTab.WATCHLIST -> WatchlistScreen(
-                    items = watchlist,
+                    watchlist = watchlist,
+                    watched = watched,
+                    section = myListSection,
                     isTv = isTv,
-                    onMediaClick = openDetails
+                    onSectionChange = { myListSection = it },
+                    onMediaClick = openDetails,
+                    onRemoveFromWatchlist = { viewModel.removeFromWatchlist(it) },
+                    onRemoveFromWatched = { viewModel.removeFromWatched(it) }
                 )
                 AppTab.SETTINGS -> SettingsScreen(
                     settings = settings,

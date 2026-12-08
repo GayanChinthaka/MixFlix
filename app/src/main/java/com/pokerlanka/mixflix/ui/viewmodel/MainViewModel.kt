@@ -7,7 +7,9 @@ import androidx.lifecycle.viewModelScope
 import com.pokerlanka.mixflix.core.adblock.AdBlockEngine
 import com.pokerlanka.mixflix.core.database.AppDatabase
 import com.pokerlanka.mixflix.core.database.WatchHistoryEntity
+import com.pokerlanka.mixflix.core.database.WatchedEntity
 import com.pokerlanka.mixflix.core.database.WatchlistEntity
+import androidx.room.withTransaction
 import com.pokerlanka.mixflix.core.model.Episode
 import com.pokerlanka.mixflix.core.model.MediaDetails
 import com.pokerlanka.mixflix.core.model.MediaItem
@@ -131,6 +133,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
 
     val watchlist: StateFlow<List<WatchlistEntity>> = db.watchlistDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val watched: StateFlow<List<WatchedEntity>> = db.watchedDao().observeAll()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val watchHistory: StateFlow<List<WatchHistoryEntity>> = db.watchHistoryDao().observeRecent()
@@ -577,29 +582,73 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun isInWatchlist(mediaId: Int, mediaType: MediaType) =
         db.watchlistDao().observeIsSaved("${mediaType.apiPath}_$mediaId")
 
+    fun isWatched(mediaId: Int, mediaType: MediaType) =
+        db.watchedDao().observeIsWatched("${mediaType.apiPath}_$mediaId")
+
+    /** Adds the title to the watchlist, or takes it off. Adding it clears its Watched mark. */
     fun toggleWatchlist(details: MediaDetails) {
         viewModelScope.launch {
             val key = "${details.mediaType.apiPath}_${details.id}"
-            val exists = watchlist.value.any { it.key == key }
             suspendRunCatching {
-                if (exists) {
-                    db.watchlistDao().deleteByKey(key)
-                } else {
-                    db.watchlistDao().insert(
-                        WatchlistEntity(
-                            key = key,
-                            mediaId = details.id,
-                            mediaType = details.mediaType.apiPath,
-                            title = details.title,
-                            posterUrl = details.posterUrl,
-                            backdropUrl = details.backdropUrl,
-                            rating = details.rating,
-                            releaseYear = details.releaseYear
+                db.withTransaction {
+                    if (db.watchlistDao().exists(key)) {
+                        db.watchlistDao().deleteByKey(key)
+                    } else {
+                        db.watchlistDao().insert(
+                            WatchlistEntity(
+                                key = key,
+                                mediaId = details.id,
+                                mediaType = details.mediaType.apiPath,
+                                title = details.title,
+                                posterUrl = details.posterUrl,
+                                backdropUrl = details.backdropUrl,
+                                rating = details.rating,
+                                releaseYear = details.releaseYear
+                            )
                         )
-                    )
+                        db.watchedDao().deleteByKey(key)
+                    }
                 }
             }.onFailure { AppLog.e("Could not update the watchlist for $key", it) }
         }
+    }
+
+    /** Marks the title as watched, or clears the mark. Marking it takes it off the watchlist. */
+    fun toggleWatched(details: MediaDetails) {
+        viewModelScope.launch {
+            val key = "${details.mediaType.apiPath}_${details.id}"
+            suspendRunCatching {
+                db.withTransaction {
+                    if (db.watchedDao().exists(key)) {
+                        db.watchedDao().deleteByKey(key)
+                    } else {
+                        db.watchedDao().insert(
+                            WatchedEntity(
+                                key = key,
+                                mediaId = details.id,
+                                mediaType = details.mediaType.apiPath,
+                                title = details.title,
+                                posterUrl = details.posterUrl,
+                                backdropUrl = details.backdropUrl,
+                                rating = details.rating,
+                                releaseYear = details.releaseYear
+                            )
+                        )
+                        db.watchlistDao().deleteByKey(key)
+                    }
+                }
+            }.onFailure { AppLog.e("Could not update the Watched list for $key", it) }
+        }
+    }
+
+    fun removeFromWatchlist(key: String) = viewModelScope.launch {
+        suspendRunCatching { db.watchlistDao().deleteByKey(key) }
+            .onFailure { AppLog.e("Could not remove $key from the watchlist", it) }
+    }
+
+    fun removeFromWatched(key: String) = viewModelScope.launch {
+        suspendRunCatching { db.watchedDao().deleteByKey(key) }
+            .onFailure { AppLog.e("Could not remove $key from the Watched list", it) }
     }
 
     fun playOnThisDevice(
