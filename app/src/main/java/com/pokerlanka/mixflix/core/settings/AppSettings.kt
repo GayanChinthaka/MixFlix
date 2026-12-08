@@ -7,8 +7,8 @@ import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.pokerlanka.mixflix.core.adblock.AdBlockEngine
-import com.pokerlanka.mixflix.core.model.SourceProvider
 import com.pokerlanka.mixflix.core.player.TimeoutAction
+import com.pokerlanka.mixflix.core.servers.ServerMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
@@ -18,7 +18,6 @@ private val Context.dataStore by preferencesDataStore(name = "mixflix_settings")
 enum class ThemeMode { SYSTEM, LIGHT, DARK }
 
 data class UserSettings(
-    val selectedSource: SourceProvider = SourceProvider.FILMPIRE,
     val defaultQuality: Int = 0, // 0 = Auto, 1080, 720, 480
     val defaultSubtitleLang: String = "si", // "si", "en", "off"
     val pipEnabled: Boolean = false,
@@ -33,16 +32,15 @@ data class UserSettings(
     val savedTvPort: Int = 8765,
     val savedTvPin: String = "",
     val savedTvName: String = "",
-    /** Label of the last server that gave a stream, per source name. Tried first next time. */
-    val lastGoodServers: Map<String, String> = emptyMap(),
-    /** Label of the server the viewer chose to try first, per source name. None means automatic. */
-    val preferredServers: Map<String, String> = emptyMap()
+    /** How the player orders servers. */
+    val serverMode: ServerMode = ServerMode.BEST,
+    /** The server the viewer chose to play first, used when [serverMode] is [ServerMode.MANUAL]. */
+    val manualServerId: String? = null
 )
 
 class AppSettingsRepository(private val context: Context) {
 
     private object Keys {
-        val SELECTED_SOURCE = stringPreferencesKey("selected_source")
         val DEFAULT_QUALITY = intPreferencesKey("default_quality")
         val DEFAULT_SUBTITLE_LANG = stringPreferencesKey("default_subtitle_lang")
         val PIP_ENABLED = booleanPreferencesKey("pip_enabled")
@@ -54,17 +52,13 @@ class AppSettingsRepository(private val context: Context) {
         val SAVED_TV_PORT = intPreferencesKey("saved_tv_port")
         val SAVED_TV_PIN = stringPreferencesKey("saved_tv_pin")
         val SAVED_TV_NAME = stringPreferencesKey("saved_tv_name")
-        fun lastGoodServer(source: SourceProvider) = stringPreferencesKey("last_good_server_${source.name}")
-        fun preferredServer(source: SourceProvider) = stringPreferencesKey("preferred_server_${source.name}")
+        val SERVER_MODE = stringPreferencesKey("server_mode")
+        val MANUAL_SERVER = stringPreferencesKey("manual_server")
     }
 
     val settingsFlow: Flow<UserSettings> = context.dataStore.data.map { prefs ->
         AdBlockEngine.isEnabled = true
-        val sourceName = prefs[Keys.SELECTED_SOURCE] ?: SourceProvider.FILMPIRE.name
-        val source = runCatching { SourceProvider.valueOf(sourceName) }.getOrDefault(SourceProvider.FILMPIRE)
-
         UserSettings(
-            selectedSource = source,
             defaultQuality = prefs[Keys.DEFAULT_QUALITY] ?: 0,
             defaultSubtitleLang = prefs[Keys.DEFAULT_SUBTITLE_LANG] ?: "si",
             pipEnabled = prefs[Keys.PIP_ENABLED] ?: false,
@@ -80,24 +74,22 @@ class AppSettingsRepository(private val context: Context) {
             savedTvPort = prefs[Keys.SAVED_TV_PORT] ?: 8765,
             savedTvPin = prefs[Keys.SAVED_TV_PIN] ?: "",
             savedTvName = prefs[Keys.SAVED_TV_NAME] ?: "",
-            lastGoodServers = SourceProvider.entries.mapNotNull { src ->
-                prefs[Keys.lastGoodServer(src)]?.let { src.name to it }
-            }.toMap(),
-            preferredServers = SourceProvider.entries.mapNotNull { src ->
-                prefs[Keys.preferredServer(src)]?.let { src.name to it }
-            }.toMap()
+            serverMode = prefs[Keys.SERVER_MODE]
+                ?.let { name -> ServerMode.entries.firstOrNull { it.name == name } }
+                ?: ServerMode.BEST,
+            manualServerId = prefs[Keys.MANUAL_SERVER]
         )
     }
 
-    suspend fun setLastGoodServer(source: SourceProvider, serverLabel: String) {
-        context.dataStore.edit { it[Keys.lastGoodServer(source)] = serverLabel }
+    suspend fun setServerMode(mode: ServerMode) {
+        context.dataStore.edit { it[Keys.SERVER_MODE] = mode.name }
     }
 
-    /** Sets the server to try first for [source]; null goes back to automatic. */
-    suspend fun setPreferredServer(source: SourceProvider, serverLabel: String?) {
+    /** Plays [serverId] first from now on: sets it and switches to [ServerMode.MANUAL]. */
+    suspend fun chooseServer(serverId: String) {
         context.dataStore.edit {
-            if (serverLabel == null) it.remove(Keys.preferredServer(source))
-            else it[Keys.preferredServer(source)] = serverLabel
+            it[Keys.MANUAL_SERVER] = serverId
+            it[Keys.SERVER_MODE] = ServerMode.MANUAL.name
         }
     }
 
@@ -137,10 +129,6 @@ class AppSettingsRepository(private val context: Context) {
 
     suspend fun setStreamTimeoutSeconds(seconds: Int) {
         context.dataStore.edit { it[Keys.STREAM_TIMEOUT_SECONDS] = seconds }
-    }
-
-    suspend fun setSource(provider: SourceProvider) {
-        context.dataStore.edit { it[Keys.SELECTED_SOURCE] = provider.name }
     }
 
     suspend fun setDefaultQuality(height: Int) {

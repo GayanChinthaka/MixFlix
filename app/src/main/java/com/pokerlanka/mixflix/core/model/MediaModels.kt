@@ -18,7 +18,6 @@ data class MediaItem(
     /** First release (movie) or first air date (series), "yyyy-MM-dd"; empty if unknown. */
     val releaseDate: String = "",
     val voteCount: Int = 0,
-    val ytsUrl: String? = null,
     /** Original language, ISO 639-1 as TMDB writes it ("ja"; "cn" is Cantonese); empty if unknown. */
     val originalLanguage: String = ""
 )
@@ -62,12 +61,6 @@ data class MediaDetails(
     /** Original language, ISO 639-1; empty if unknown. */
     val originalLanguage: String = ""
 )
-
-enum class SourceProvider(val displayName: String, val baseUrl: String) {
-    MOVIEPIRE("Moviepire (moviepire.sc)", "https://moviepire.sc"),
-    FILMPIRE("Filmpire (filmpire.cc)", "https://www.filmpire.cc"),
-    YTS("YTS (en.yts.lu)", "https://en.yts.lu")
-}
 
 data class SubtitleTrack(
     val url: String,

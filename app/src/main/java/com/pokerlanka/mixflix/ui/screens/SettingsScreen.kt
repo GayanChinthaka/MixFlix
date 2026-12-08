@@ -69,6 +69,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import com.pokerlanka.mixflix.core.servers.ServerList
+import com.pokerlanka.mixflix.core.servers.ServerMode
+import com.pokerlanka.mixflix.core.servers.ServerStats
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Code
@@ -125,9 +128,6 @@ import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import com.pokerlanka.mixflix.BuildConfig
 import com.pokerlanka.mixflix.R
-import com.pokerlanka.mixflix.core.model.MediaType
-import com.pokerlanka.mixflix.core.model.SourceProvider
-import com.pokerlanka.mixflix.core.player.EmbedUrlBuilder
 import com.pokerlanka.mixflix.core.player.TimeoutAction
 import com.pokerlanka.mixflix.core.remote.DiscoveredTv
 import com.pokerlanka.mixflix.core.remote.TvRemoteServer
@@ -159,7 +159,7 @@ data class AccountHeader(
 private enum class SettingsSection {
     MAIN,
     ACCOUNT,
-    STREAM_SOURCE,
+    SERVERS,
     PLAYER,
     CONNECT_DEVICE,
     STORAGE,
@@ -184,13 +184,17 @@ fun SettingsScreen(
     pairingError: String?,
     cacheSizeBytes: Long,
     updateState: UpdateCheckState,
-    onSelectSource: (SourceProvider) -> Unit,
+    serverList: ServerList,
+    serverStats: Map<String, ServerStats>,
+    onSetServerMode: (ServerMode) -> Unit,
+    onChooseServer: (String) -> Unit,
+    onServerTestResult: (serverId: String, foundAfterMs: Long?) -> Unit,
+    onClearServerStats: () -> Unit,
     onSetDefaultQuality: (Int) -> Unit,
     onSetDefaultSubtitleLang: (String) -> Unit,
     onSetPipEnabled: (Boolean) -> Unit,
     onSetStreamTimeoutSeconds: (Int) -> Unit,
     onSetTimeoutAction: (TimeoutAction) -> Unit,
-    onSetPreferredServer: (SourceProvider, String?) -> Unit,
     onSetThemeMode: (ThemeMode) -> Unit,
     onSetAutoCheckUpdates: (Boolean) -> Unit,
     onRefreshTvs: () -> Unit,
@@ -226,14 +230,20 @@ fun SettingsScreen(
             updateState = updateState,
             hiddenTvRows = hiddenTvRows,
             onShowTvRows = onShowTvRows,
+            serverList = serverList,
             onNavigate = { activeSection = it }
         )
         SettingsSection.ACCOUNT -> accountScreen { activeSection = SettingsSection.MAIN }
-        SettingsSection.STREAM_SOURCE -> StreamSourceSettingsSubScreen(
+        SettingsSection.SERVERS -> ServersSettingsSubScreen(
             settings = settings,
+            serverList = serverList,
+            stats = serverStats,
+            isTv = isTv,
             onBack = { activeSection = SettingsSection.MAIN },
-            onSelectSource = onSelectSource,
-            onSetPreferredServer = onSetPreferredServer
+            onSetMode = onSetServerMode,
+            onChooseServer = onChooseServer,
+            onTestResult = onServerTestResult,
+            onClearStats = onClearServerStats
         )
         SettingsSection.PLAYER -> PlayerSettingsSubScreen(
             settings = settings,
@@ -297,6 +307,7 @@ private fun SettingsMainMenu(
     updateState: UpdateCheckState,
     hiddenTvRows: Int,
     onShowTvRows: () -> Unit,
+    serverList: ServerList,
     onNavigate: (SettingsSection) -> Unit
 ) {
     val context = LocalContext.current
@@ -359,9 +370,9 @@ private fun SettingsMainMenu(
                 items = listOf(
                     Material3SettingsItem(
                         icon = Icons.Default.Language,
-                        title = stringResource(R.string.settings_section_stream_source),
-                        description = settings.selectedSource.displayName,
-                        onClick = { onNavigate(SettingsSection.STREAM_SOURCE) }
+                        title = stringResource(R.string.settings_section_servers),
+                        description = serverModeSummary(settings, serverList.servers),
+                        onClick = { onNavigate(SettingsSection.SERVERS) }
                     ),
                     Material3SettingsItem(
                         icon = Icons.Default.PlayCircle,
@@ -564,108 +575,6 @@ private fun ThemeSubScreen(
                     fontSize = 12.sp,
                     modifier = Modifier.padding(horizontal = 4.dp, vertical = 6.dp)
                 )
-            }
-        }
-    }
-}
-
-@Composable
-private fun StreamSourceSettingsSubScreen(
-    settings: UserSettings,
-    onBack: () -> Unit,
-    onSelectSource: (SourceProvider) -> Unit,
-    onSetPreferredServer: (SourceProvider, String?) -> Unit
-) {
-    SubScreenScaffold(title = stringResource(R.string.settings_section_stream_source), onBack = onBack) {
-        LazyColumn(
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
-        ) {
-            item {
-                SectionCard(stringResource(R.string.settings_select_primary_source)) {
-                    SourceProvider.entries.forEach { provider ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onSelectSource(provider) }
-                                .padding(vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            RadioButton(
-                                selected = settings.selectedSource == provider,
-                                onClick = { onSelectSource(provider) },
-                                colors = RadioButtonDefaults.colors(selectedColor = MoviepireRed)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Column {
-                                Text(provider.displayName, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                                if (provider.baseUrl.isNotBlank()) {
-                                    Text(provider.baseUrl, color = TextMuted, fontSize = 12.sp)
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-            item {
-                PreferredServerCard(
-                    source = settings.selectedSource,
-                    preferred = settings.preferredServers[settings.selectedSource.name],
-                    onSelect = { label -> onSetPreferredServer(settings.selectedSource, label) }
-                )
-            }
-        }
-    }
-}
-
-/** The server of [source] to try first, or automatic (the server that worked last time). */
-@Composable
-private fun PreferredServerCard(
-    source: SourceProvider,
-    preferred: String?,
-    onSelect: (String?) -> Unit
-) {
-    val movieServers = remember(source) { EmbedUrlBuilder.serverLabels(source, MediaType.MOVIE) }
-    val tvServers = remember(source) { EmbedUrlBuilder.serverLabels(source, MediaType.TV) }
-    val allServers = remember(source) { (movieServers + tvServers).distinct() }
-    val moviesOnly = stringResource(R.string.settings_preferred_server_movies_only)
-    val tvOnly = stringResource(R.string.settings_preferred_server_tv_only)
-    val options: List<Triple<String?, String, String?>> =
-        listOf(Triple(null, stringResource(R.string.settings_preferred_server_auto), stringResource(R.string.settings_preferred_server_auto_desc))) +
-            allServers.map { label ->
-                val note = when {
-                    label !in tvServers -> moviesOnly
-                    label !in movieServers -> tvOnly
-                    else -> null
-                }
-                Triple(label, label, note)
-            }
-    // A server that is no longer in the list counts as automatic.
-    val selected = preferred?.takeIf { it in allServers }
-
-    SectionCard(stringResource(R.string.settings_preferred_server)) {
-        Text(stringResource(R.string.settings_preferred_server_desc), color = TextMuted, fontSize = 12.sp, lineHeight = 16.sp)
-        Spacer(Modifier.height(6.dp))
-        options.forEach { (value, title, note) ->
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onSelect(value) }
-                    .padding(vertical = 4.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                RadioButton(
-                    selected = selected == value,
-                    onClick = { onSelect(value) },
-                    colors = RadioButtonDefaults.colors(selectedColor = MoviepireRed)
-                )
-                Spacer(Modifier.width(8.dp))
-                Column {
-                    Text(title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
-                    if (note != null) {
-                        Text(note, color = TextMuted, fontSize = 12.sp)
-                    }
-                }
             }
         }
     }
@@ -1720,7 +1629,7 @@ private fun SixDigitPinInput(
 }
 
 @Composable
-private fun SectionCard(
+internal fun SectionCard(
     title: String,
     content: @Composable () -> Unit
 ) {

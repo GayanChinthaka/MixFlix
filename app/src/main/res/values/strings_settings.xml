@@ -16,7 +16,6 @@
     <string name="settings_group_app_updates">App &amp; Updates</string>
     <string name="settings_group_appearance">Appearance</string>
     <string name="settings_section_theme">Theme</string>
-    <string name="settings_section_stream_source">Stream Source</string>
     <string name="settings_section_player">Player</string>
     <string name="settings_section_connect_device">Connect Device</string>
     <string name="settings_section_storage">Storage</string>
@@ -44,8 +43,36 @@
     <string name="settings_theme_dark_desc">Dark backgrounds, best for watching films</string>
     <string name="settings_theme_note">The video player always stays dark, so the picture looks its best.</string>
 
-    <!-- Settings: stream source -->
-    <string name="settings_select_primary_source">Select Primary Source</string>
+    <!-- Settings: servers -->
+    <string name="settings_section_servers">Servers</string>
+    <string name="settings_server_mode_title">How servers are chosen</string>
+    <string name="settings_server_mode_desc">Several servers load at once (three on a phone, two on a TV), and the first to find the video plays. The order comes from how each server did on this device.</string>
+    <string name="settings_server_mode_best">Best available</string>
+    <string name="settings_server_mode_best_desc">Servers that usually work and find the video quickly</string>
+    <string name="settings_server_mode_stable">Most reliable</string>
+    <string name="settings_server_mode_stable_desc">Servers that found the video most often</string>
+    <string name="settings_server_mode_fastest">Fastest</string>
+    <string name="settings_server_mode_fastest_desc">Servers that found the video quickest</string>
+    <string name="settings_server_mode_manual">Choose a server</string>
+    <string name="settings_server_mode_manual_desc">The server you tap in the list goes first, then the best available</string>
+    <string name="settings_server_mode_manual_summary">%1$s first</string>
+    <string name="settings_server_test_title">Test servers</string>
+    <string name="settings_server_test_desc">Loads one film and one TV episode on every server to see which work best on your internet. It takes a few minutes; keep this screen open.</string>
+    <string name="settings_server_test_start">Test all servers</string>
+    <string name="settings_server_test_stop">Stop</string>
+    <string name="settings_server_test_offline">The test stopped: no internet connection. Nothing was recorded. Try again when the internet works.</string>
+    <string name="settings_server_test_running">Testing: %1$d of %2$d done</string>
+    <string name="settings_server_test_waiting">Waiting to be tested</string>
+    <string name="settings_server_test_result">Film: %1$s · Episode: %2$s</string>
+    <string name="settings_server_test_seconds">%1$s s</string>
+    <string name="settings_server_test_none">no video</string>
+    <string name="settings_server_clear">Clear results</string>
+    <string name="settings_server_list_title">Servers in the order they are tried</string>
+    <string name="settings_server_list_desc">Tap a server to always try it first. Server list version %1$d, %2$d servers.</string>
+    <string name="settings_server_untried">Not tried yet</string>
+    <string name="settings_server_stats">Worked %1$d of %2$d times, %3$s s on average</string>
+    <string name="settings_server_stats_none">Found no video in %1$d tries</string>
+    <string name="settings_server_resting">Tried last for now: failed %1$d times in a row</string>
 
     <!-- Settings: player -->
     <string name="settings_quality_1080">1080p Full HD</string>
@@ -68,12 +95,6 @@
     <string name="settings_timeout_action_desc">Ask me: keep the server loading and let me wait longer or choose another server. Switch automatically: go to the next server.</string>
     <string name="settings_timeout_action_ask">Ask me</string>
     <string name="settings_timeout_action_auto">Switch automatically</string>
-    <string name="settings_preferred_server">Preferred Server</string>
-    <string name="settings_preferred_server_desc">The server to try first. If it does not work, the other servers are used.</string>
-    <string name="settings_preferred_server_auto">Automatic</string>
-    <string name="settings_preferred_server_auto_desc">The server that worked last time</string>
-    <string name="settings_preferred_server_movies_only">Movies only</string>
-    <string name="settings_preferred_server_tv_only">TV shows only</string>
     <string name="settings_timeout_seconds">%1$ds</string>
 
     <!-- Settings: connect device (TV side) -->

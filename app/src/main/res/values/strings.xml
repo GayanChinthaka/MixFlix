@@ -198,7 +198,6 @@
     <string name="genre_crime">Crime</string>
     <string name="genre_documentary">Documentary</string>
     <string name="genre_drama">Drama</string>
-    <string name="genre_events">Events</string>
     <string name="genre_family">Family</string>
     <string name="genre_fantasy">Fantasy</string>
     <string name="genre_film_noir">Film-Noir</string>
@@ -217,11 +216,9 @@
     <string name="genre_short">Short</string>
     <string name="genre_soap">Soap</string>
     <string name="genre_sport">Sport</string>
-    <string name="genre_sports_events">Sports &amp; Events</string>
     <string name="genre_talk">Talk</string>
     <string name="genre_thriller">Thriller</string>
     <string name="genre_tv_movie">TV Movie</string>
     <string name="genre_war">War</string>
     <string name="genre_western">Western</string>
-    <string name="genre_xxx">XXX</string>
 </resources>

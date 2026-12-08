@@ -236,7 +236,7 @@ private fun HeroBanner(
             .fillMaxWidth()
             .height(bannerHeight)
     ) {
-        // YTS titles have no wide backdrop, only a poster: fetch it big enough for the banner.
+        // A title without a wide backdrop shows its poster: fetch it big enough for the banner.
         val bannerWidthPx = constraints.maxWidth
         val image = remember(item.backdropUrl, item.posterUrl, bannerWidthPx) {
             item.backdropUrl ?: item.posterUrl?.let {

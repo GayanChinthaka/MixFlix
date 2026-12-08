@@ -12,6 +12,10 @@
 -keep class com.pokerlanka.mixflix.core.network.TmdbListResponse { *; }
 -keep class com.pokerlanka.mixflix.core.network.StremioSub* { *; }
 -keep class com.pokerlanka.mixflix.core.network.OpenSubRestDto { *; }
+# servers.json and the per-server statistics file:
+-keep class com.pokerlanka.mixflix.core.servers.ServerList$ListDto { *; }
+-keep class com.pokerlanka.mixflix.core.servers.ServerList$ServerDto { *; }
+-keep class com.pokerlanka.mixflix.core.servers.ServerStats { *; }
 # Phone <-> TV remote messages:
 -keep class com.pokerlanka.mixflix.core.remote.RemoteCommand { *; }
 -keep class com.pokerlanka.mixflix.core.remote.RemoteResponse { *; }

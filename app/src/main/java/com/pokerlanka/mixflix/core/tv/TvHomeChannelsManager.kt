@@ -147,7 +147,6 @@ object TvHomeChannelsManager {
                 action = Intent.ACTION_VIEW
                 putExtra(MainActivity.EXTRA_MEDIA_ID, item.id)
                 putExtra(MainActivity.EXTRA_MEDIA_TYPE, item.mediaType.apiPath)
-                item.ytsUrl?.let { putExtra(MainActivity.EXTRA_YTS_URL, it) }
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             }
             val programBuilder = PreviewProgram.Builder()

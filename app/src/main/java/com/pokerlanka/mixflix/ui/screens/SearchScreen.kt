@@ -57,7 +57,6 @@ import androidx.compose.ui.text.input.ImeAction
 import com.pokerlanka.mixflix.core.model.MediaItem
 import com.pokerlanka.mixflix.core.model.MediaType
 import com.pokerlanka.mixflix.core.model.SearchFilters
-import com.pokerlanka.mixflix.core.model.SearchProvider
 import com.pokerlanka.mixflix.ui.components.MediaPosterCard
 import com.pokerlanka.mixflix.ui.components.SearchFilterBar
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
@@ -72,7 +71,6 @@ fun SearchScreen(
     isTv: Boolean,
     @StringRes errorRes: Int? = null,
     filters: SearchFilters = SearchFilters(),
-    provider: SearchProvider = SearchProvider.TMDB,
     /** Owned by the caller, so the scroll position survives opening a title and coming back. */
     gridState: LazyGridState = rememberLazyGridState(),
     onFiltersChange: (SearchFilters) -> Unit = {},
@@ -131,8 +129,8 @@ fun SearchScreen(
         )
 
         Spacer(Modifier.height(8.dp))
-        SearchFilterBar(filters = filters, provider = provider, onChange = onFiltersChange, modifier = Modifier.fillMaxWidth())
-        if (query.isNotBlank() && filters.hasBrowseOnlyFilters(provider)) {
+        SearchFilterBar(filters = filters, onChange = onFiltersChange, modifier = Modifier.fillMaxWidth())
+        if (query.isNotBlank() && filters.hasBrowseOnlyFilters) {
             Text(
                 stringResource(R.string.search_browse_only_note),
                 color = AppGold,

@@ -22,4 +22,19 @@ object ServerFailover {
         (1 until count).asSequence()
             .map { (current + it) % count }
             .firstOrNull { it !in statuses }
+
+    /**
+     * The servers to load at once: [loading], topped up to [want] with servers that are not
+     * tried yet, taken in list order from [from] and wrapping around. The player loads up to
+     * three servers side by side and keeps the first that finds the video.
+     */
+    fun fillRace(from: Int, count: Int, statuses: Map<Int, ServerStatus>, loading: List<Int>, want: Int): List<Int> {
+        if (count <= 0) return loading
+        val added = (0 until count).asSequence()
+            .map { (from + it) % count }
+            .filter { it !in statuses && it !in loading }
+            .take((want - loading.size).coerceAtLeast(0))
+            .toList()
+        return loading + added
+    }
 }

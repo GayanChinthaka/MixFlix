@@ -66,7 +66,7 @@ import com.pokerlanka.mixflix.core.model.SEARCH_LANGUAGES
 import com.pokerlanka.mixflix.core.model.SearchCategory
 import com.pokerlanka.mixflix.core.model.SearchFilters
 import com.pokerlanka.mixflix.core.model.SearchNetwork
-import com.pokerlanka.mixflix.core.model.SearchProvider
+import com.pokerlanka.mixflix.core.model.SEARCH_RATING_OPTIONS
 import com.pokerlanka.mixflix.core.model.SearchSort
 import com.pokerlanka.mixflix.core.model.SearchType
 import com.pokerlanka.mixflix.core.model.YearRange
@@ -100,7 +100,7 @@ private val SearchType.icon: ImageVector
  * Filters under the search box. Row 1: type. Row 2: category, year, rating. Row 3: sort,
  * original language, and network (series only). Row 4: Released only, and Clear all once
  * anything is chosen. Clear all sits in its own row, so on narrow phones it never pushes
- * the type chips off the screen. Only the choices [provider] can answer are offered.
+ * the type chips off the screen.
  *
  * A chosen filter is outlined in red, shows its value, and has an × that clears just that
  * filter. On TV, where the × cannot take focus, "Any" at the top of each list does the same.
@@ -108,13 +108,12 @@ private val SearchType.icon: ImageVector
 @Composable
 fun SearchFilterBar(
     filters: SearchFilters,
-    provider: SearchProvider,
     onChange: (SearchFilters) -> Unit,
     modifier: Modifier = Modifier
 ) {
     // Only categories that exist for the chosen type (and network) here: Film-Noir with
     // TV Series, for example, could only ever find nothing.
-    val categoryOptions = provider.categories.filter { filters.copy(category = it).mediaTypes(provider).isNotEmpty() }
+    val categoryOptions = SearchCategory.entries.filter { filters.copy(category = it).mediaTypes().isNotEmpty() }
     Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
         FilterRow {
             items(SearchType.entries.size) { i ->
@@ -128,7 +127,7 @@ fun SearchFilterBar(
                         // Networks are for series; picking Movies drops a chosen network. A
                         // category the new type does not have is dropped too.
                         val next = filters.copy(type = type, network = filters.network.takeIf { type != SearchType.MOVIE })
-                        onChange(if (next.mediaTypes(provider).isEmpty()) next.copy(category = null) else next)
+                        onChange(if (next.mediaTypes().isEmpty()) next.copy(category = null) else next)
                     }
                 )
             }
@@ -164,7 +163,7 @@ fun SearchFilterBar(
                     name = stringResource(R.string.search_filter_rating),
                     value = if (filters.minRating > 0) stringResource(R.string.search_filter_rating_value, filters.minRating) else null,
                     onClear = { onChange(filters.copy(minRating = 0)) },
-                    options = provider.ratingOptions,
+                    options = SEARCH_RATING_OPTIONS,
                     optionLabel = {
                         if (it == 0) stringResource(R.string.search_filter_any_rating)
                         else stringResource(R.string.search_filter_rating_value, it)
@@ -182,7 +181,7 @@ fun SearchFilterBar(
                     name = sortLabel,
                     value = sortLabel.takeIf { filters.sort != SearchSort.POPULAR },
                     onClear = { onChange(filters.copy(sort = SearchSort.POPULAR)) },
-                    options = provider.sorts,
+                    options = SearchSort.entries,
                     optionLabel = { stringResource(it.labelRes) },
                     isChosen = { it == filters.sort },
                     onPick = { onChange(filters.copy(sort = it)) }
@@ -200,20 +199,20 @@ fun SearchFilterBar(
                     onPick = { onChange(filters.copy(language = it)) }
                 )
             }
-            if (filters.type != SearchType.MOVIE && provider.networks.isNotEmpty()) {
+            if (filters.type != SearchType.MOVIE) {
                 item {
                     DropdownFilter(
                         icon = Icons.Outlined.LiveTv,
                         name = stringResource(R.string.search_filter_network),
                         value = filters.network?.displayName,
                         onClear = { onChange(filters.copy(network = null)) },
-                        options = listOf<SearchNetwork?>(null) + provider.networks,
+                        options = listOf<SearchNetwork?>(null) + SearchNetwork.entries,
                         optionLabel = { it?.displayName ?: stringResource(R.string.search_filter_any_network) },
                         isChosen = { it == filters.network },
                         onPick = {
                             // A network means series: a movies-only category no longer applies.
                             val next = filters.copy(network = it)
-                            onChange(if (next.mediaTypes(provider).isEmpty()) next.copy(category = null) else next)
+                            onChange(if (next.mediaTypes().isEmpty()) next.copy(category = null) else next)
                         }
                     )
                 }

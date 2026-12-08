@@ -6,7 +6,6 @@ import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import com.google.gson.Gson
 import com.pokerlanka.mixflix.core.model.MediaType
-import com.pokerlanka.mixflix.core.model.SourceProvider
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.ApplicationEngine
@@ -136,10 +135,6 @@ class TvRemoteServer(private val context: Context) {
                                     if (!isPaired) continue
                                     val id = cmd.mediaId ?: continue
                                     val type = if (cmd.mediaType == "tv") MediaType.TV else MediaType.MOVIE
-                                    val source = runCatching {
-                                        SourceProvider.valueOf(cmd.source ?: SourceProvider.MOVIEPIRE.name)
-                                    }.getOrDefault(SourceProvider.MOVIEPIRE)
-
                                     val headersMap: Map<String, String> = cmd.streamHeadersJson?.let { json ->
                                         runCatching {
                                             val type = object : com.google.gson.reflect.TypeToken<Map<String, String>>() {}.type
@@ -154,7 +149,6 @@ class TvRemoteServer(private val context: Context) {
                                             title = cmd.title ?: context.getString(R.string.remote_untitled, id),
                                             season = cmd.season,
                                             episode = cmd.episode,
-                                            source = source,
                                             positionMs = cmd.positionMs,
                                             streamUrl = cmd.streamUrl,
                                             streamHeaders = headersMap,

@@ -1,9 +1,9 @@
 <resources>
     <!-- Video player -->
-    <string name="player_finding_stream">Finding stream on %1$s (%2$d/%3$d)…</string>
+    <string name="player_finding_stream">Finding the video on %1$s (%2$d of %3$d servers)…</string>
     <string name="player_change_server">Change server</string>
     <string name="player_keep_waiting">Keep waiting</string>
-    <string name="player_server_slow">%1$s is slow to find the video. Your internet may be slow. Wait longer, or choose another server.</string>
+    <string name="player_server_slow">No video yet from %1$s. Your internet may be slow. Wait longer, or choose another server.</string>
     <string name="player_server_picker_title">Choose a server</string>
     <string name="player_server_picker_hint">A slow server can still work if you give it more time.</string>
     <string name="player_server_status_loading">Loading now</string>

@@ -1,5 +1,7 @@
 package com.pokerlanka.mixflix.core.player
 
+import android.os.SystemClock
+import com.pokerlanka.mixflix.core.servers.PlayerServer
 import android.app.Activity
 import android.content.pm.ActivityInfo
 import android.net.Uri
@@ -91,6 +93,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateMapOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -188,7 +191,7 @@ private data class SubtitleTrackOption(
 fun VideoPlayerScreen(
     title: String,
     subtitleText: String?,
-    candidateServers: List<Pair<String, String>>,
+    candidateServers: List<PlayerServer>,
     selectedServerIndex: Int,
     streamResult: StreamResult?,
     onlineSubtitles: List<SubtitleTrack> = emptyList(),
@@ -206,7 +209,11 @@ fun VideoPlayerScreen(
     info: PlayerInfo? = null,
     enableSwipeGestures: Boolean = false,
     remoteControlEvents: SharedFlow<String>? = null,
-    onStreamExtracted: (StreamResult) -> Unit,
+    /** How many servers load side by side. The first to find the video wins; the others stop. */
+    raceSize: Int = 3,
+    onStreamExtracted: (stream: StreamResult, serverIndex: Int, elapsedMs: Long) -> Unit,
+    /** A server failed to load, gave no video in time, or gave one that would not play. */
+    onServerFailed: (serverIndex: Int) -> Unit = {},
     onSwitchServer: (index: Int, resumePositionMs: Long) -> Unit,
     onCastToTv: (Long) -> Unit = {},
     onProgressUpdate: (positionMs: Long, durationMs: Long) -> Unit,
@@ -238,6 +245,11 @@ fun VideoPlayerScreen(
     // Restarts the load timer when the viewer chooses to keep waiting.
     var waitNonce by remember { mutableIntStateOf(0) }
     var showServerPicker by remember { mutableStateOf(false) }
+    // The servers loading side by side, by index, and when each started (elapsed realtime).
+    val racing = remember(candidateServers) { mutableStateListOf<Int>() }
+    val raceStartedAt = remember(candidateServers) { mutableStateMapOf<Int, Long>() }
+    // Where the next race starts, and whether that server loads alone (the viewer chose it).
+    var raceRequest by remember(candidateServers) { mutableStateOf(RaceRequest(from = selectedServerIndex)) }
 
     var qualityOptions by remember { mutableStateOf<List<VideoQualityOption>>(emptyList()) }
     var selectedQualityHeight by remember { mutableIntStateOf(defaultQualityHeight) }
@@ -291,6 +303,8 @@ fun VideoPlayerScreen(
     // Callbacks can change between recompositions; long-running effects read the latest ones.
     val latestOnProgressUpdate by rememberUpdatedState(onProgressUpdate)
     val latestOnSwitchServer by rememberUpdatedState(onSwitchServer)
+    val latestOnStreamExtracted by rememberUpdatedState(onStreamExtracted)
+    val latestOnServerFailed by rememberUpdatedState(onServerFailed)
     // The stream the player is currently prepared with; null when nothing is loaded.
     var preparedStream by remember { mutableStateOf<StreamResult?>(null) }
 
@@ -307,23 +321,37 @@ fun VideoPlayerScreen(
         if (preparedStream != null && exoPlayer.currentPosition > 0L) exoPlayer.currentPosition
         else initialPositionMs
 
-    /** Marks the current server with [status] and moves on to a server not tried yet. */
-    fun advanceOrFail(reason: String, status: ServerStatus = ServerStatus.FAILED) {
-        serverStatuses[selectedServerIndex] = status
-        val next = ServerFailover.nextUntried(selectedServerIndex, candidateServers.size, serverStatuses)
-        if (next != null) {
-            latestOnSwitchServer(next, resumePositionForSwitch())
-        } else {
+    /** Adds servers not tried yet to the race until [raceSize] are loading. */
+    fun topUpRace() {
+        val now = SystemClock.elapsedRealtime()
+        ServerFailover.fillRace(raceRequest.from, candidateServers.size, serverStatuses, racing.toList(), raceSize)
+            .drop(racing.size)
+            .forEach { index ->
+                raceStartedAt[index] = now
+                racing.add(index)
+            }
+    }
+
+    /** Takes server [index] out of the race with [status], starts another in its place, and stops when none are left. */
+    fun dropFromRace(index: Int, status: ServerStatus, reason: String) {
+        if (index !in racing) return
+        serverStatuses[index] = status
+        racing.remove(index)
+        latestOnServerFailed(index)
+        topUpRace()
+        if (racing.isEmpty()) {
             AppLog.w("All ${candidateServers.size} servers failed; last reason: $reason")
+            timeoutPromptVisible = false
             allServersFailedError = R.string.player_error_not_found
         }
     }
 
     /**
-     * Loads server [index] from the start: a different server, or the current one again.
-     * Clears any error and its old status, so it counts as not tried yet.
+     * Loads from server [index]: a different server, or the current one again. With [alone]
+     * it loads by itself, as when the viewer picks it; otherwise a race starts from it.
+     * Clears any error and the server's old status, so it counts as not tried yet.
      */
-    fun switchToServer(index: Int) {
+    fun switchToServer(index: Int, alone: Boolean = true) {
         val resumeAt = resumePositionForSwitch()
         showServerPicker = false
         timeoutPromptVisible = false
@@ -331,6 +359,7 @@ fun VideoPlayerScreen(
         playerError = null
         serverStatuses.remove(index)
         retryNonce++
+        raceRequest = RaceRequest(from = index, alone = alone, nonce = raceRequest.nonce + 1)
         latestOnSwitchServer(index, resumeAt)
     }
 
@@ -338,13 +367,15 @@ fun VideoPlayerScreen(
     // chooses what to do when the setting says ask. Otherwise move on to the next server.
     val latestOnPlaybackFailed by rememberUpdatedState<(PlaybackException) -> Unit> { error ->
         AppLog.w(
-            "Playback failed on ${candidateServers.getOrNull(selectedServerIndex)?.first}: ${error.errorCodeName}",
+            "Playback failed on ${candidateServers.getOrNull(selectedServerIndex)?.name}: ${error.errorCodeName}",
             error
         )
         val askViewer = timeoutAction == TimeoutAction.ASK && ErrorMessages.isConnectionProblem(error)
         serverStatuses[selectedServerIndex] = ServerStatus.FAILED
+        latestOnServerFailed(selectedServerIndex)
         val next = ServerFailover.nextUntried(selectedServerIndex, candidateServers.size, serverStatuses)
         if (next != null && !askViewer) {
+            raceRequest = RaceRequest(from = next, nonce = raceRequest.nonce + 1)
             latestOnSwitchServer(next, resumePositionForSwitch())
         } else {
             playerError = ErrorMessages.forPlayback(error)
@@ -383,20 +414,33 @@ fun VideoPlayerScreen(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // No stream within the load timeout: ask the viewer, or move on to the next server.
-    // When asked, the server keeps loading in the background and can still find the stream.
-    LaunchedEffect(selectedServerIndex, streamResult, retryNonce, waitNonce, streamTimeoutSeconds) {
-        if (streamResult == null && allServersFailedError == null && playerError == null) {
-            delay(streamTimeoutSeconds.coerceAtLeast(5) * 1000L)
-            if (streamResult == null && allServersFailedError == null && playerError == null) {
-                AppLog.w("No stream from ${candidateServers.getOrNull(selectedServerIndex)?.first} within ${streamTimeoutSeconds}s")
-                if (timeoutAction == TimeoutAction.ASK) {
-                    serverStatuses[selectedServerIndex] = ServerStatus.TIMED_OUT
-                    timeoutPromptVisible = true
-                } else {
-                    advanceOrFail("no stream within ${streamTimeoutSeconds}s", ServerStatus.TIMED_OUT)
-                }
-            }
+    // Starts a race when there is no video yet: up to [raceSize] servers load side by side.
+    // Once one finds the video, the race ends and the other servers' pages are closed.
+    LaunchedEffect(raceRequest, candidateServers, streamResult == null) {
+        racing.clear()
+        raceStartedAt.clear()
+        if (streamResult != null || candidateServers.isEmpty()) return@LaunchedEffect
+        val first = raceRequest.from.coerceIn(0, candidateServers.lastIndex)
+        serverStatuses.remove(first)
+        raceStartedAt[first] = SystemClock.elapsedRealtime()
+        racing.add(first)
+        if (!raceRequest.alone) topUpRace()
+        AppLog.i("Loading ${racing.joinToString { candidateServers[it].name }}")
+    }
+
+    /**
+     * Server [index] found no video within the load timeout. With Ask, it keeps loading and
+     * can still find the video; once every loading server is slow, the viewer is asked.
+     * Otherwise it is dropped and the next server takes its place.
+     */
+    fun onRacerTimedOut(index: Int) {
+        if (index !in racing || streamResult != null) return
+        AppLog.w("No stream from ${candidateServers.getOrNull(index)?.name} within ${streamTimeoutSeconds}s")
+        if (timeoutAction == TimeoutAction.ASK) {
+            serverStatuses[index] = ServerStatus.TIMED_OUT
+            if (racing.all { serverStatuses[it] == ServerStatus.TIMED_OUT }) timeoutPromptVisible = true
+        } else {
+            dropFromRace(index, ServerStatus.TIMED_OUT, "no stream within ${streamTimeoutSeconds}s")
         }
     }
 
@@ -428,27 +472,26 @@ fun VideoPlayerScreen(
     var showSubtitleList by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
-    // The server load in progress; a check that finishes after a switch must not act on it.
-    val currentServerLoad by rememberUpdatedState(selectedServerIndex to retryNonce)
-
     /**
      * A server page failed to load. When the error is one a broken connection also gives,
      * check the internet first: without it, every other server would fail the same way, so
      * stop and tell the viewer instead of marking them all as failed.
      */
-    fun onServerLoadError(reason: String) {
+    fun onServerLoadError(index: Int, reason: String) {
+        if (index !in racing) return
         if (!ConnectivityCheck.isNetworkError(reason)) {
-            advanceOrFail(reason)
+            dropFromRace(index, ServerStatus.FAILED, reason)
             return
         }
-        val load = selectedServerIndex to retryNonce
+        val startedAt = raceStartedAt[index]
         coroutineScope.launch {
             val online = ConnectivityCheck.isOnline(context)
-            if (currentServerLoad != load) return@launch
+            // A check that finishes after this server was restarted or dropped must not act on it.
+            if (index !in racing || raceStartedAt[index] != startedAt) return@launch
             if (online) {
-                advanceOrFail(reason)
+                dropFromRace(index, ServerStatus.FAILED, reason)
             } else {
-                AppLog.w("No internet connection while loading ${candidateServers.getOrNull(selectedServerIndex)?.first}: $reason")
+                AppLog.w("No internet connection while loading ${candidateServers.getOrNull(index)?.name}: $reason")
                 timeoutPromptVisible = false
                 playerError = R.string.player_error_offline
                 playerErrorCode = reason
@@ -495,6 +538,8 @@ fun VideoPlayerScreen(
 
         val mediaItem = Media3Item.Builder()
             .setUri(stream.streamUrl)
+            // master.txt and /playlist/ addresses are HLS too; without this they fail as files.
+            .setMimeType(StreamProbe.mimeTypeFor(stream.streamUrl))
             .setSubtitleConfigurations(subtitleConfigs)
             .build()
 
@@ -513,6 +558,7 @@ fun VideoPlayerScreen(
             // Episode change, server switch or retry: stop the old media so its audio
             // does not keep playing while the next stream is found.
             if (preparedStream != null) {
+                AppLog.i("Stopped the previous video")
                 exoPlayer.stop()
                 exoPlayer.clearMediaItems()
                 preparedStream = null
@@ -930,25 +976,34 @@ fun VideoPlayerScreen(
                 } else Modifier
             )
     ) {
-        if (streamResult == null && candidateServers.isNotEmpty() && allServersFailedError == null) {
-            val activeServer = candidateServers.getOrElse(selectedServerIndex) { candidateServers.first() }
-            key(selectedServerIndex, activeServer.second, retryNonce) {
-                AndroidView(
-                    factory = { ctx ->
-                        WebView(ctx).apply {
-                            layoutParams = FrameLayout.LayoutParams(1, 1)
-                            tag = configureAdBlockedSnifferWebView(
-                                webView = this,
-                                targetUrl = activeServer.second,
-                                sourceLabel = activeServer.first,
-                                onStreamDetected = onStreamExtracted,
-                                onLoadError = { err -> onServerLoadError(err) }
-                            )
-                        }
-                    },
-                    onRelease = { webView -> (webView.tag as? SnifferHandle)?.release() },
-                    modifier = Modifier.size(1.dp)
-                )
+        if (streamResult == null && allServersFailedError == null) {
+            // One hidden page per racing server. When the race ends, each is closed and destroyed.
+            racing.toList().forEach { index ->
+                val server = candidateServers.getOrNull(index) ?: return@forEach
+                val startedAt = raceStartedAt[index] ?: return@forEach
+                key(index, server.url, startedAt) {
+                    AndroidView(
+                        factory = { ctx ->
+                            WebView(ctx).apply {
+                                layoutParams = FrameLayout.LayoutParams(1, 1)
+                                tag = configureAdBlockedSnifferWebView(
+                                    webView = this,
+                                    server = server,
+                                    onStreamDetected = { stream ->
+                                        latestOnStreamExtracted(stream, index, SystemClock.elapsedRealtime() - startedAt)
+                                    },
+                                    onLoadError = { err -> onServerLoadError(index, err) }
+                                )
+                            }
+                        },
+                        onRelease = { webView -> (webView.tag as? SnifferHandle)?.release() },
+                        modifier = Modifier.size(1.dp)
+                    )
+                    LaunchedEffect(waitNonce, streamTimeoutSeconds) {
+                        delay(streamTimeoutSeconds.coerceAtLeast(5) * 1000L)
+                        onRacerTimedOut(index)
+                    }
+                }
             }
         }
 
@@ -992,7 +1047,7 @@ fun VideoPlayerScreen(
                     CircularProgressIndicator(color = Color(0xFFE50914))
                     Spacer(modifier = Modifier.height(12.dp))
                     if (streamResult == null) {
-                        val serverName = candidateServers.getOrNull(selectedServerIndex)?.first.orEmpty()
+                        val serverName = racing.mapNotNull { candidateServers.getOrNull(it)?.name }.joinToString(", ")
                         if (timeoutPromptVisible) {
                             // The server keeps loading behind this prompt, so it can still find the video.
                             val keepWaitingFocus = remember { FocusRequester() }
@@ -1011,7 +1066,7 @@ fun VideoPlayerScreen(
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                                 FocusablePlayerPill(
                                     onClick = {
-                                        serverStatuses.remove(selectedServerIndex)
+                                        racing.forEach { serverStatuses.remove(it) }
                                         timeoutPromptVisible = false
                                         waitNonce++
                                     },
@@ -1032,7 +1087,7 @@ fun VideoPlayerScreen(
                                 text = stringResource(
                                     R.string.player_finding_stream,
                                     serverName,
-                                    selectedServerIndex + 1,
+                                    serverStatuses.size + racing.count { it !in serverStatuses },
                                     candidateServers.size
                                 ),
                                 color = Color.White,
@@ -1442,7 +1497,7 @@ fun VideoPlayerScreen(
                 PlayerInfoPanel(
                     info = info,
                     provider = streamResult?.sourceLabel?.takeIf { it.isNotBlank() }
-                        ?: candidateServers.getOrNull(selectedServerIndex)?.first,
+                        ?: candidateServers.getOrNull(selectedServerIndex)?.name,
                     onClose = { showInfo = false }
                 )
             }
@@ -1715,7 +1770,7 @@ fun VideoPlayerScreen(
                                         // Every server failed: start again from the first one.
                                         allServersFailedError != null -> {
                                             serverStatuses.clear()
-                                            switchToServer(0)
+                                            switchToServer(0, alone = false)
                                         }
                                         // The video stopped on this server: load it again here.
                                         else -> switchToServer(selectedServerIndex)
@@ -1780,8 +1835,9 @@ fun VideoPlayerScreen(
 
         if (showServerPicker) {
             ServerPickerDialog(
-                servers = candidateServers.map { it.first },
+                servers = candidateServers.map { it.name },
                 currentIndex = selectedServerIndex,
+                loading = racing.toSet(),
                 statuses = serverStatuses,
                 onSelect = { idx -> switchToServer(idx) },
                 onDismiss = { showServerPicker = false }
@@ -1998,6 +2054,7 @@ private fun ChangeServerPill(onClick: () -> Unit) {
 private fun ServerPickerDialog(
     servers: List<String>,
     currentIndex: Int,
+    loading: Set<Int>,
     statuses: Map<Int, ServerStatus>,
     onSelect: (Int) -> Unit,
     onDismiss: () -> Unit
@@ -2028,11 +2085,11 @@ private fun ServerPickerDialog(
                     servers.forEachIndexed { idx, label ->
                         val isCurrent = idx == currentIndex
                         val (statusRes, statusColor) = when (statuses[idx]) {
-                            null -> if (isCurrent) R.string.player_server_status_loading to Color.LightGray
+                            null -> if (idx in loading) R.string.player_server_status_loading to Color.LightGray
                                 else R.string.player_server_status_untried to Color.Gray
                             ServerStatus.WORKED -> (if (isCurrent) R.string.player_server_status_playing
                                 else R.string.player_server_status_worked) to Color(0xFF66BB6A)
-                            ServerStatus.TIMED_OUT -> (if (isCurrent) R.string.player_server_status_slow_loading
+                            ServerStatus.TIMED_OUT -> (if (idx in loading) R.string.player_server_status_slow_loading
                                 else R.string.player_server_status_slow) to Color(0xFFFFB74D)
                             ServerStatus.FAILED -> R.string.player_server_status_failed to Color(0xFFEF5350)
                         }
@@ -2385,3 +2442,6 @@ private fun formatTime(ms: Long): String {
     val s = totalSec % 60
     return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
 }
+
+/** Where a race of servers starts. [alone] loads just that server, as when the viewer picks it. */
+private data class RaceRequest(val from: Int, val alone: Boolean = false, val nonce: Int = 0)

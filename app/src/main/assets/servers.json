@@ -1,0 +1,93 @@
+{
+  "version": 1,
+  "_readme": "Servers MixFlix plays from, best first: this order is used until a device has its own results. Templates take {id} (TMDB id), {season} and {episode}. hosts: other sites the page may move to on its own. Raise version on every edit; apps load this file from the main branch. Chosen on 2026-12-08 from Settings > Servers > Test all servers on a Redmi Note 7: two runs that also checked the video starts.",
+  "servers": [
+    {
+      "id": "vixsrc",
+      "name": "VixSrc",
+      "movie": "https://vixsrc.to/movie/{id}",
+      "tv": "https://vixsrc.to/tv/{id}/{season}/{episode}"
+    },
+    {
+      "id": "yapgrid",
+      "name": "YapGrid",
+      "movie": "https://yapgrid.com/embed/movie/{id}",
+      "tv": "https://yapgrid.com/embed/tv/{id}/{season}/{episode}"
+    },
+    {
+      "id": "vidlux",
+      "name": "VidLux",
+      "movie": "https://vidlux.xyz/embed/movie/{id}",
+      "tv": "https://vidlux.xyz/embed/tv/{id}/{season}/{episode}"
+    },
+    {
+      "id": "videasy",
+      "name": "Videasy",
+      "movie": "https://videasy.xyz/embed/movie/{id}",
+      "tv": "https://videasy.xyz/embed/tv/{id}/{season}/{episode}"
+    },
+    {
+      "id": "vidzee",
+      "name": "VidZee",
+      "movie": "https://player.vidzee.wtf/embed/movie/{id}",
+      "tv": "https://player.vidzee.wtf/embed/tv/{id}/{season}/{episode}"
+    },
+    {
+      "id": "vidsrc-mov",
+      "name": "VidSrc.mov",
+      "movie": "https://vidsrc.mov/embed/movie/{id}",
+      "tv": "https://vidsrc.mov/embed/tv/{id}/{season}/{episode}"
+    },
+    {
+      "id": "vidrock",
+      "name": "VidRock",
+      "movie": "https://vidrock.net/movie/{id}",
+      "tv": "https://vidrock.net/tv/{id}/{season}/{episode}"
+    },
+    {
+      "id": "vidapi-ru",
+      "name": "VidAPI 2",
+      "movie": "https://vidapi.ru/embed/movie/{id}",
+      "tv": "https://vidapi.ru/embed/tv/{id}/{season}/{episode}",
+      "hosts": [
+        "vaplayer.ru"
+      ]
+    },
+    {
+      "id": "vidsrc-su",
+      "name": "vidsrc.su",
+      "movie": "https://vidsrc.su/movie/{id}",
+      "tv": "https://vidsrc.su/tv/{id}/{season}/{episode}"
+    },
+    {
+      "id": "vidup",
+      "name": "VidUp",
+      "movie": "https://vidup.to/movie/{id}?autoPlay=true",
+      "tv": "https://vidup.to/tv/{id}/{season}/{episode}?autoPlay=true"
+    },
+    {
+      "id": "autoembed",
+      "name": "AutoEmbed",
+      "movie": "https://autoembed.co/movie/tmdb/{id}",
+      "tv": "https://autoembed.co/tv/tmdb/{id}-{season}-{episode}",
+      "hosts": [
+        "autoembed.me"
+      ]
+    },
+    {
+      "id": "vidcore",
+      "name": "VidCore",
+      "movie": "https://vidcore.io/movie/{id}",
+      "tv": "https://vidcore.io/tv/{id}/{season}/{episode}",
+      "hosts": [
+        "vidcore.net"
+      ]
+    },
+    {
+      "id": "emboser",
+      "name": "Emboser",
+      "movie": "https://emboser.com/movie/?mid={id}",
+      "tv": "https://emboser.com/tv/?mid={id}&s={season}&e={episode}"
+    }
+  ]
+}

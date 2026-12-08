@@ -192,23 +192,14 @@ class MainActivity : ComponentActivity() {
         val intent = this ?: return null
         val id = intent.getIntExtra(EXTRA_MEDIA_ID, 0)
         val type = if (intent.getStringExtra(EXTRA_MEDIA_TYPE) == "tv") MediaType.TV else MediaType.MOVIE
-        // A YTS title (negative id) carries its page, which the app needs to find its TMDB id.
-        val ytsUrl = intent.getStringExtra(EXTRA_YTS_URL)
-        return when {
-            id > 0 -> id to type
-            id < 0 && !ytsUrl.isNullOrBlank() -> {
-                viewModel.rememberYtsLink(id, type, ytsUrl)
-                id to type
-            }
-            else -> null
-        }
+        // Before 4.0, a YTS title had a negative id. Those links no longer open a title.
+        return if (id > 0) id to type else null
     }
 
     companion object {
         private const val REQUEST_SHOW_CHANNEL = 4201
         const val EXTRA_MEDIA_ID = "extra_media_id"
         const val EXTRA_MEDIA_TYPE = "extra_media_type"
-        const val EXTRA_YTS_URL = "extra_yts_url"
     }
 
     override fun onPictureInPictureModeChanged(
@@ -256,6 +247,8 @@ private fun MoviepireRoot(
     }
 
     val homeState by viewModel.homeState.collectAsState()
+    val serverList by viewModel.serverList.collectAsState()
+    val serverStats by viewModel.serverStats.collectAsState()
     val history by viewModel.watchHistory.collectAsState()
     val watchlist by viewModel.watchlist.collectAsState()
     val watched by viewModel.watched.collectAsState()
@@ -265,7 +258,6 @@ private fun MoviepireRoot(
     val isLoadingMoreSearch by viewModel.isLoadingMoreSearch.collectAsState()
     val searchErrorRes by viewModel.searchErrorRes.collectAsState()
     val searchFilters by viewModel.searchFilters.collectAsState()
-    val searchProvider by viewModel.searchProvider.collectAsState()
     val loadMoreFailed by viewModel.loadMoreFailed.collectAsState()
     val detailsState by viewModel.detailsState.collectAsState()
     val playerState by viewModel.playerState.collectAsState()
@@ -312,11 +304,11 @@ private fun MoviepireRoot(
     }
 
     // Kept here, above the screens, so opening a title and coming back keeps the place in
-    // the results. A new search (text, filters or source) starts again at the top.
+    // the results. A new search (text or filters) starts again at the top.
     val searchGridState = rememberLazyGridState()
     var lastSearchKey by rememberSaveable { mutableStateOf<String?>(null) }
-    androidx.compose.runtime.LaunchedEffect(searchQuery, searchFilters, searchProvider) {
-        val key = "$searchQuery|$searchFilters|$searchProvider"
+    androidx.compose.runtime.LaunchedEffect(searchQuery, searchFilters) {
+        val key = "$searchQuery|$searchFilters"
         if (lastSearchKey != null && lastSearchKey != key) searchGridState.scrollToItem(0)
         lastSearchKey = key
     }
@@ -364,7 +356,10 @@ private fun MoviepireRoot(
             },
             enableSwipeGestures = !isTv,
             remoteControlEvents = viewModel.tvRemoteServer?.controlRequests,
-            onStreamExtracted = { viewModel.onStreamExtracted(it) },
+            // Android TV boxes have less memory: two hidden pages at a time instead of three.
+            raceSize = if (isTv) 2 else 3,
+            onStreamExtracted = { stream, index, ms -> viewModel.onStreamExtracted(stream, index, ms) },
+            onServerFailed = { index -> viewModel.onServerFailed(index) },
             onSwitchServer = { index, resumeAt -> viewModel.switchPlayerServer(index, resumeAt) },
             onCastToTv = { pos ->
                 val sent = viewModel.castActivePlayerToTv(pos)
@@ -399,14 +394,6 @@ private fun MoviepireRoot(
             val loaded = detailsState.details
             if (!detailsState.isLoading && (loaded == null || loaded.id != detailId)) {
                 viewModel.loadDetails(detailId, detailType)
-            }
-        }
-        // A YTS title opens with its YTS id (negative). Once its TMDB details arrive, use the
-        // TMDB id: the watchlist, watch history and season lists all use it.
-        androidx.compose.runtime.LaunchedEffect(detailsState.details, detailsState.requestedId) {
-            val loaded = detailsState.details ?: return@LaunchedEffect
-            if (detailId < 0 && detailsState.requestedId == detailId && loaded.mediaType == detailType) {
-                selectedDetail = loaded.id to detailType
             }
         }
         val isSavedFlow = remember(detailId, detailType) { viewModel.isInWatchlist(detailId, detailType) }
@@ -514,7 +501,6 @@ private fun MoviepireRoot(
                     isTv = isTv,
                     errorRes = searchErrorRes,
                     filters = searchFilters,
-                    provider = searchProvider,
                     gridState = searchGridState,
                     onFiltersChange = { viewModel.onSearchFiltersChanged(it) },
                     onQueryChange = { viewModel.onSearchQueryChanged(it) },
@@ -560,13 +546,17 @@ private fun MoviepireRoot(
                     pairingError = pairingError,
                     cacheSizeBytes = cacheSizeBytes,
                     updateState = updateState,
-                    onSelectSource = { viewModel.setSource(it) },
+                    serverList = serverList,
+                    serverStats = serverStats,
+                    onSetServerMode = { viewModel.setServerMode(it) },
+                    onChooseServer = { viewModel.chooseServer(it) },
+                    onServerTestResult = { id, ms -> viewModel.recordServerTest(id, ms) },
+                    onClearServerStats = { viewModel.clearServerStats() },
                     onSetDefaultQuality = { viewModel.setDefaultQuality(it) },
                     onSetDefaultSubtitleLang = { viewModel.setDefaultSubtitleLang(it) },
                     onSetPipEnabled = { viewModel.setPipEnabled(it) },
                     onSetStreamTimeoutSeconds = { viewModel.setStreamTimeoutSeconds(it) },
                     onSetTimeoutAction = { viewModel.setTimeoutAction(it) },
-                    onSetPreferredServer = { source, label -> viewModel.setPreferredServer(source, label) },
                     onSetThemeMode = { viewModel.setThemeMode(it) },
                     onSetAutoCheckUpdates = { viewModel.setAutoCheckUpdates(it) },
                     onRefreshTvs = { viewModel.phoneRemoteClient?.startDiscovery() },

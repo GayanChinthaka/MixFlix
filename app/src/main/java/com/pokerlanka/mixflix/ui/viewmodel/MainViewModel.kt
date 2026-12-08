@@ -38,16 +38,17 @@ import com.pokerlanka.mixflix.core.model.MediaItem
 import com.pokerlanka.mixflix.core.model.MediaPage
 import com.pokerlanka.mixflix.core.model.MediaType
 import com.pokerlanka.mixflix.core.model.SearchFilters
-import com.pokerlanka.mixflix.core.model.SearchProvider
-import com.pokerlanka.mixflix.core.model.searchProvider
-import com.pokerlanka.mixflix.core.model.SourceProvider
 import com.pokerlanka.mixflix.core.model.StreamResult
 import com.pokerlanka.mixflix.core.model.SubtitleTrack
 import com.pokerlanka.mixflix.core.network.SubtitleRepository
 import com.pokerlanka.mixflix.core.network.TmdbRepository
-import com.pokerlanka.mixflix.core.network.YtsRepository
-import com.pokerlanka.mixflix.core.player.EmbedUrlBuilder
 import com.pokerlanka.mixflix.core.player.TimeoutAction
+import com.pokerlanka.mixflix.core.servers.PlayerServer
+import com.pokerlanka.mixflix.core.servers.ServerList
+import com.pokerlanka.mixflix.core.servers.ServerMode
+import com.pokerlanka.mixflix.core.servers.ServerRanker
+import com.pokerlanka.mixflix.core.servers.ServerRepository
+import com.pokerlanka.mixflix.core.servers.ServerStats
 import com.pokerlanka.mixflix.core.remote.PlayOnTvRequest
 import com.pokerlanka.mixflix.core.remote.PhoneRemoteClient
 import com.pokerlanka.mixflix.core.remote.TvRemoteServer
@@ -82,7 +83,6 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
-import kotlin.math.abs
 
 data class HomeUiState(
     val isLoading: Boolean = true,
@@ -103,16 +103,13 @@ data class DetailsUiState(
     val episodes: List<Episode> = emptyList(),
     val selectedSeason: Int = 1,
     @StringRes val errorRes: Int? = null,
-    @StringRes val seasonErrorRes: Int? = null,
-    /** The id the screen asked for. A YTS title asks with its YTS id and gets TMDB details. */
-    val requestedId: Int = 0
+    @StringRes val seasonErrorRes: Int? = null
 )
 
 data class PlayerSessionState(
     val active: Boolean = false,
     val mediaId: Int = 0,
     val mediaType: MediaType = MediaType.MOVIE,
-    val source: SourceProvider = SourceProvider.FILMPIRE,
     val title: String = "",
     val subtitle: String? = null,
     val posterUrl: String? = null,
@@ -121,7 +118,9 @@ data class PlayerSessionState(
     val episode: Int = 1,
     val totalEpisodesInSeason: Int = 1,
     val initialPositionMs: Long = 0L,
-    val candidateServers: List<Pair<String, String>> = emptyList(),
+    /** The servers to try, best first (see [ServerRanker]). */
+    val candidateServers: List<PlayerServer> = emptyList(),
+    /** The server that found the video, or the one to load first. */
     val selectedServerIndex: Int = 0,
     val isLoadingStream: Boolean = false,
     val streamResult: StreamResult? = null,
@@ -149,8 +148,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         Configuration.UI_MODE_TYPE_MASK) == Configuration.UI_MODE_TYPE_TELEVISION
 
     private val repo = TmdbRepository(isTv = isTvDevice)
-    private val ytsRepo = YtsRepository()
     private val subtitleRepo = SubtitleRepository(application)
+    private val serverRepo = ServerRepository(application)
     private val settingsRepo = AppSettingsRepository(application)
     private val accountRepo = AccountRepository(application)
     private val library = LibraryRepository(application)
@@ -239,9 +238,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _searchFilters = MutableStateFlow(SearchFilters())
     val searchFilters: StateFlow<SearchFilters> = _searchFilters.asStateFlow()
 
-    /** Where the catalogue comes from, following the stream source. Filter choices depend on it. */
-    private val _searchProvider = MutableStateFlow(SearchProvider.TMDB)
-    val searchProvider: StateFlow<SearchProvider> = _searchProvider.asStateFlow()
+    /** The servers the player may use, from servers.json. */
+    val serverList: StateFlow<ServerList> = serverRepo.list
+
+    /** What each server did on this device, by server id. */
+    val serverStats: StateFlow<Map<String, ServerStats>> = serverRepo.stats
 
     private val _searchResults = MutableStateFlow<List<MediaItem>>(emptyList())
     val searchResults: StateFlow<List<MediaItem>> = _searchResults.asStateFlow()
@@ -271,11 +272,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var hasMoreSearchPages: Boolean = false
     private var emptyLoadsInRow: Int = 0
 
-    /**
-     * YTS titles seen in lists, by [ytsKey]. YTS numbers movies and series separately, so
-     * one number can be both a movie and a series: the key includes the type.
-     */
-    private val ytsItems = mutableMapOf<String, MediaItem>()
     private var homeJob: Job? = null
     private var detailsJob: Job? = null
     private var seasonJob: Job? = null
@@ -298,20 +294,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             // Quietly look for a new release once per start; the Updater page shows the result.
             if (settingsRepo.settingsFlow.first().autoCheckUpdates) checkForUpdates()
         }
-        viewModelScope.launch {
-            // The provider is set from this collected value, not read from [settings]: that is
-            // a separate collector and may not have the new source yet.
-            settingsRepo.settingsFlow
-                .map { it.selectedSource.searchProvider }
-                .distinctUntilChanged()
-                .collect { provider ->
-                    _searchProvider.value = provider
-                    loadHome()
-                    _searchFilters.value = _searchFilters.value.sanitizedFor(provider)
-                    // Results from the old provider must go; with nothing to search, this clears them.
-                    runSearch(debounce = false)
-                }
-        }
+        loadHome()
+        // Servers move often: pick up a newer list from GitHub, at most every few hours.
+        viewModelScope.launch { serverRepo.refresh() }
         if (isTvDevice) {
             publishTvHomeChannels()
             tvRemoteServer?.onGoogleSignIn = { token -> signInFromPhone(token) }
@@ -334,7 +319,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         backdropUrl = null,
                         season = req.season,
                         episode = req.episode,
-                        sourceOverride = req.source,
                         resumePositionMs = req.positionMs,
                         preloadedStream = req.streamUrl?.let { url ->
                             StreamResult(streamUrl = url, headers = req.streamHeaders, sourceLabel = "Cast from Phone")
@@ -360,28 +344,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         homeJob = viewModelScope.launch {
             _homeState.value = _homeState.value.copy(isLoading = true, errorRes = null)
             val startedAt = android.os.SystemClock.elapsedRealtime()
-            val useYts = _searchProvider.value == SearchProvider.YTS
-            // The five rows are independent: load them at the same time. One failed row
-            // is shown as missing; the screen only shows an error if every row failed.
-            val rows = coroutineScope {
-                if (useYts) {
-                    listOf(
-                        async { suspendRunCatching { ytsRepo.getTrendingMovies() } },
-                        async { suspendRunCatching { ytsRepo.getTrendingTv() } },
-                        async { suspendRunCatching { ytsRepo.getPopularMovies() } },
-                        async { suspendRunCatching { ytsRepo.getPopularTv() } },
-                        async { suspendRunCatching { ytsRepo.getTopRatedMovies() } }
-                    ).awaitAll()
-                } else {
-                    listOf(
-                        async { suspendRunCatching { repo.getTrendingMovies() } },
-                        async { suspendRunCatching { repo.getTrendingTv() } },
-                        async { suspendRunCatching { repo.getPopularMovies() } },
-                        async { suspendRunCatching { repo.getPopularTv() } },
-                        async { suspendRunCatching { repo.getTopRatedMovies() } }
-                    ).awaitAll()
-                }
-            }
+            val rows = loadTmdbHomeRows()
             AppLog.i("Home rows loaded in ${android.os.SystemClock.elapsedRealtime() - startedAt} ms")
             rows.mapNotNull { it.exceptionOrNull() }.forEach { AppLog.w("Home row failed to load", it) }
             val firstError = rows.firstNotNullOfOrNull { it.exceptionOrNull() }
@@ -390,9 +353,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             } else {
                 val (trendingM, trendingT, popularM, popularT) = rows.take(4).map { it.getOrDefault(emptyList()) }
                 val topRatedM = rows[4].getOrDefault(emptyList())
-                if (useYts) {
-                    rememberYtsItems(trendingM + trendingT + popularM + popularT + topRatedM)
-                }
                 Result.success(
                     HomeUiState(
                         isLoading = false,
@@ -415,6 +375,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }
         }
+    }
+
+    // The five Home rows are independent: load them at the same time. One failed row
+    // is shown as missing; the screen only shows an error if every row failed.
+    private suspend fun loadTmdbHomeRows(): List<Result<List<MediaItem>>> = coroutineScope {
+        listOf(
+            async { suspendRunCatching { repo.getTrendingMovies() } },
+            async { suspendRunCatching { repo.getTrendingTv() } },
+            async { suspendRunCatching { repo.getPopularMovies() } },
+            async { suspendRunCatching { repo.getPopularTv() } },
+            async { suspendRunCatching { repo.getTopRatedMovies() } }
+        ).awaitAll()
     }
 
     /**
@@ -470,21 +442,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _isSearching.value = false
             return
         }
-        val provider = _searchProvider.value
         searchJob = viewModelScope.launch {
             if (debounce) kotlinx.coroutines.delay(SEARCH_DEBOUNCE_MS)
             _isSearching.value = true
             suspendRunCatching {
-                fetchSearchPage(query, filters, page = 1, provider = provider, existing = emptyList())
+                fetchSearchPage(query, filters, page = 1)
             }
                 .onSuccess { result ->
-                    rememberYtsItems(result.items)
                     _searchResults.value = result.items
                     hasMoreSearchPages = result.hasMore
                     _searchErrorRes.value = null
                 }
                 .onFailure { err ->
-                    AppLog.w("Search failed for \"$query\" with $filters on $provider", err)
+                    AppLog.w("Search failed for \"$query\" with $filters", err)
                     _searchResults.value = emptyList()
                     hasMoreSearchPages = false
                     _searchErrorRes.value = ErrorMessages.from(err)
@@ -498,17 +468,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val filters = _searchFilters.value
         if (_isSearching.value || _isLoadingMoreSearch.value || _loadMoreFailed.value || !hasMoreSearchPages) return
         if (query.isBlank() && !filters.isActive) return
-        val provider = _searchProvider.value
         val nextPage = currentSearchPage + 1
         val existing = _searchResults.value
         searchMoreJob?.cancel()
         searchMoreJob = viewModelScope.launch {
             _isLoadingMoreSearch.value = true
             suspendRunCatching {
-                fetchSearchPage(query, filters, page = nextPage, provider = provider, existing = existing)
+                fetchSearchPage(query, filters, page = nextPage)
             }
                 .onSuccess { result ->
-                    rememberYtsItems(result.items)
                     val merged = (existing + result.items).distinctBy { "${it.mediaType}_${it.id}" }
                     _searchResults.value = merged
                     currentSearchPage = nextPage
@@ -530,94 +498,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         loadMoreSearchResults()
     }
 
-    private suspend fun fetchSearchPage(
-        query: String,
-        filters: SearchFilters,
-        page: Int,
-        provider: SearchProvider,
-        existing: List<MediaItem>
-    ): MediaPage = when {
-        provider == SearchProvider.TMDB ->
-            if (query.isBlank()) repo.discover(filters, page) else repo.search(query, filters, page)
-        query.isBlank() -> ytsRepo.discover(filters, page)
-        YtsRepository.usesListSearch(filters) -> ytsRepo.search(query, filters, page)
-        else -> searchYtsWithTmdb(query, filters, page, existing)
-    }
-
-    /**
-     * Plain text on YTS: the site's own search (one page), then TMDB results for titles YTS
-     * did not list. The YTS servers play TMDB ids, so those titles play too. A title already
-     * shown, from either source, is not added again.
-     */
-    private suspend fun searchYtsWithTmdb(
-        query: String,
-        filters: SearchFilters,
-        page: Int,
-        existing: List<MediaItem>
-    ): MediaPage = coroutineScope {
-        val yts = async {
-            if (page == 1) suspendRunCatching { ytsRepo.search(query, filters, page = 1) }
-            else Result.success(MediaPage.EMPTY)
-        }
-        val tmdb = async { suspendRunCatching { repo.search(query, filters, page) } }
-        val ytsResult = yts.await()
-        val tmdbResult = tmdb.await()
-        ytsResult.exceptionOrNull()?.let { AppLog.w("YTS search failed for \"$query\"", it) }
-        tmdbResult.exceptionOrNull()?.let { err ->
-            // Later pages come from TMDB alone; and with neither source answering there is nothing to show.
-            if (page > 1 || ytsResult.isFailure) throw err
-            AppLog.w("TMDB search failed for \"$query\"", err)
-        }
-        val ytsItems = ytsResult.getOrNull()?.items.orEmpty()
-        val tmdbPage = tmdbResult.getOrNull()
-        val shown = (existing + ytsItems).mapTo(HashSet()) { it.titleKey() }
-        MediaPage(
-            items = ytsItems + tmdbPage?.items.orEmpty().filter { it.titleKey() !in shown },
-            hasMore = tmdbPage?.hasMore == true
-        )
-    }
-
-    /** Type, title and year: how a YTS card and a TMDB result for the same title are matched. */
-    private fun MediaItem.titleKey(): String =
-        "${mediaType}_${title.lowercase().filter(Char::isLetterOrDigit)}_$releaseYear"
-
-    private fun ytsKey(type: MediaType, id: Int) = "${type.apiPath}_$id"
-
-    private fun rememberYtsItems(items: List<MediaItem>) {
-        items.forEach { if (it.id < 0 && it.ytsUrl != null) ytsItems[ytsKey(it.mediaType, it.id)] = it }
-    }
-
-    /** A YTS title opened from outside the lists, such as an Android TV home-screen row. */
-    fun rememberYtsLink(id: Int, type: MediaType, ytsUrl: String) {
-        val key = ytsKey(type, id)
-        if (id < 0 && key !in ytsItems) {
-            ytsItems[key] = MediaItem(
-                id = id, title = "", overview = "", posterUrl = null, backdropUrl = null,
-                releaseYear = "", rating = 0.0, mediaType = type, ytsUrl = ytsUrl
-            )
-        }
-    }
-
-    /**
-     * The TMDB id to load and play [mediaId] with. YTS titles (negative ids) are looked up:
-     * first in their YTS page, then by title and year on TMDB. Null when not found.
-     */
-    private suspend fun resolveTmdbIdIfNeeded(mediaId: Int, mediaType: MediaType): Int? {
-        if (mediaId > 0) return mediaId
-        val item = ytsItems[ytsKey(mediaType, mediaId)] ?: return null
-        item.ytsUrl?.let { url ->
-            suspendRunCatching { ytsRepo.resolveTmdbId(url) }
-                .onFailure { AppLog.w("Could not read the TMDB id from $url", it) }
-                .getOrNull()?.let { return it }
-        }
-        if (item.title.isBlank()) return null
-        val candidates = suspendRunCatching { repo.search(item.title).items }.getOrDefault(emptyList())
-            .filter { it.mediaType == mediaType }
-        val year = item.releaseYear.toIntOrNull() ?: return candidates.firstOrNull()?.id
-        // A remake has the same title: only take a result from the same year, or one either side.
-        return (candidates.firstOrNull { it.releaseYear.toIntOrNull() == year }
-            ?: candidates.firstOrNull { c -> c.releaseYear.toIntOrNull()?.let { abs(it - year) <= 1 } == true })?.id
-    }
+    private suspend fun fetchSearchPage(query: String, filters: SearchFilters, page: Int): MediaPage =
+        if (query.isBlank()) repo.discover(filters, page) else repo.search(query, filters, page)
 
     fun retrySearch() = runSearch(debounce = false)
 
@@ -626,24 +508,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         detailsJob?.cancel()
         seasonJob?.cancel()
         detailsJob = viewModelScope.launch {
-            _detailsState.value = DetailsUiState(isLoading = true, requestedId = mediaId)
+            _detailsState.value = DetailsUiState(isLoading = true)
             suspendRunCatching {
-                val resolvedId = resolveTmdbIdIfNeeded(mediaId, mediaType)
-                if (resolvedId == null) {
-                    AppLog.w("No TMDB id found for YTS ${mediaType.apiPath} $mediaId")
-                    return@suspendRunCatching DetailsUiState(errorRes = R.string.error_not_found, requestedId = mediaId)
-                }
-                val details = repo.getDetails(resolvedId, mediaType)
+                val details = repo.getDetails(mediaId, mediaType)
                 val firstSeason = details.seasons.firstOrNull()?.seasonNumber ?: 1
                 val episodes = if (mediaType == MediaType.TV) {
-                    repo.getEpisodes(resolvedId, firstSeason)
+                    repo.getEpisodes(mediaId, firstSeason)
                 } else emptyList()
                 DetailsUiState(
                     isLoading = false,
                     details = details,
                     episodes = episodes,
-                    selectedSeason = firstSeason,
-                    requestedId = mediaId
+                    selectedSeason = firstSeason
                 )
             }.onSuccess {
                 _detailsState.value = it
@@ -651,8 +527,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 AppLog.e("Details failed to load for ${mediaType.apiPath} $mediaId", err)
                 _detailsState.value = DetailsUiState(
                     isLoading = false,
-                    errorRes = ErrorMessages.from(err),
-                    requestedId = mediaId
+                    errorRes = ErrorMessages.from(err)
                 )
             }
         }
@@ -730,7 +605,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         season: Int = 1,
         episode: Int = 1,
         totalEpisodesInSeason: Int = 1,
-        sourceOverride: SourceProvider? = null,
         resumePositionMs: Long? = null,
         preloadedStream: StreamResult? = null,
         profileId: String = activeProfileId.value
@@ -738,28 +612,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         subtitleJob?.cancel()
         lastClosedSession = null
         viewModelScope.launch {
-            val resolvedId = resolveTmdbIdIfNeeded(mediaId, mediaType)
-            if (resolvedId == null) {
-                // The servers need a TMDB id. Keep the YTS id, so Retry looks it up again.
-                AppLog.w("No TMDB id found for YTS ${mediaType.apiPath} $mediaId; cannot play")
-                _playerState.value = PlayerSessionState(
-                    active = true,
-                    mediaId = mediaId,
-                    mediaType = mediaType,
-                    title = title,
-                    subtitle = subtitle,
-                    posterUrl = posterUrl,
-                    backdropUrl = backdropUrl,
-                    season = season,
-                    episode = episode,
-                    totalEpisodesInSeason = totalEpisodesInSeason,
-                    error = getApplication<Application>().getString(R.string.error_not_found),
-                    profileId = profileId
-                )
-                return@launch
-            }
             val savedPos = resumePositionMs ?: run {
-                val key = "${mediaType.apiPath}_$resolvedId"
+                val key = "${mediaType.apiPath}_$mediaId"
                 val history = library.getHistory(profileId, key)
                 if (history != null && (mediaType == MediaType.MOVIE ||
                         (history.seasonNumber == season && history.episodeNumber == episode))) {
@@ -768,25 +622,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             val currentSettings = settings.value
-            val effectiveSource = sourceOverride ?: currentSettings.selectedSource
-
-            val candidates = EmbedUrlBuilder.buildCandidateUrls(
-                mediaId = resolvedId,
-                mediaType = mediaType,
-                season = season,
-                episode = episode,
-                source = effectiveSource,
-                preferredLabels = listOfNotNull(
-                    currentSettings.preferredServers[effectiveSource.name],
-                    currentSettings.lastGoodServers[effectiveSource.name]
-                )
-            )
+            val candidates = ServerRanker.rank(
+                servers = serverRepo.list.value.servers.filter { it.supports(mediaType) },
+                stats = serverRepo.stats.value,
+                mode = currentSettings.serverMode,
+                manualId = currentSettings.manualServerId
+            ).mapNotNull { it.forTitle(mediaType, mediaId, season, episode) }
+            AppLog.i("Server order (${currentSettings.serverMode}): ${candidates.joinToString { it.name }}")
 
             _playerState.value = PlayerSessionState(
                 active = true,
-                mediaId = resolvedId,
+                mediaId = mediaId,
                 mediaType = mediaType,
-                source = effectiveSource,
                 title = title,
                 subtitle = subtitle,
                 posterUrl = posterUrl,
@@ -809,12 +656,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             subtitleJob?.cancel()
             subtitleJob = viewModelScope.launch {
                 val startedAt = android.os.SystemClock.elapsedRealtime()
-                // The TMDB id: a YTS id has no IMDb id, and the session holds the TMDB id.
-                val imdbId = repo.getImdbId(resolvedId, mediaType)
+                val imdbId = repo.getImdbId(mediaId, mediaType)
                 val subs = subtitleRepo.fetchSubtitles(imdbId, title, mediaType, season, episode)
                 AppLog.i("Found ${subs.size} online subtitles in ${android.os.SystemClock.elapsedRealtime() - startedAt} ms")
                 val current = _playerState.value
-                if (current.active && current.mediaId == resolvedId &&
+                if (current.active && current.mediaId == mediaId &&
                     current.season == season && current.episode == episode
                 ) {
                     _playerState.value = current.copy(onlineSubtitles = subs, isLoadingSubtitles = false)
@@ -823,16 +669,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun onStreamExtracted(result: StreamResult) {
+    /**
+     * A server found the video. Up to three servers load at once; the first to answer wins
+     * and the others are stopped, so a later answer from one of them is ignored here.
+     */
+    fun onStreamExtracted(result: StreamResult, serverIndex: Int, elapsedMs: Long) {
         val p = _playerState.value
+        if (p.streamResult != null) return
         _playerState.value = p.copy(
             isLoadingStream = false,
             streamResult = result,
+            selectedServerIndex = serverIndex,
             error = null
         )
-        p.candidateServers.getOrNull(p.selectedServerIndex)?.first?.let { label ->
-            viewModelScope.launch { settingsRepo.setLastGoodServer(p.source, label) }
+        p.candidateServers.getOrNull(serverIndex)?.let { server ->
+            viewModelScope.launch { serverRepo.recordSuccess(server.id, elapsedMs) }
         }
+    }
+
+    /** A server did not find the video in time, failed to load, or found one that would not play. */
+    fun onServerFailed(serverIndex: Int) {
+        val server = _playerState.value.candidateServers.getOrNull(serverIndex) ?: return
+        viewModelScope.launch { serverRepo.recordFailure(server.id) }
     }
 
     fun switchPlayerServer(index: Int, resumePositionMs: Long) {
@@ -863,7 +721,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 title = title,
                 season = season,
                 episode = episode,
-                source = currentSettings.selectedSource,
                 profileId = activeProfileId.value
             )
         )
@@ -938,9 +795,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     // Settings actions
-    fun setSource(provider: SourceProvider) = viewModelScope.launch {
-        settingsRepo.setSource(provider)
+    fun setServerMode(mode: ServerMode) = viewModelScope.launch { settingsRepo.setServerMode(mode) }
+
+    /** Plays [serverId] first from now on. */
+    fun chooseServer(serverId: String) = viewModelScope.launch { settingsRepo.chooseServer(serverId) }
+
+    /** A result from the server test in Settings: the time to find the video, or null when none was found. */
+    fun recordServerTest(serverId: String, foundAfterMs: Long?) = viewModelScope.launch {
+        if (foundAfterMs != null) serverRepo.recordSuccess(serverId, foundAfterMs) else serverRepo.recordFailure(serverId)
     }
+
+    fun clearServerStats() = viewModelScope.launch { serverRepo.clearStats() }
+
     fun setDefaultQuality(height: Int) = viewModelScope.launch { settingsRepo.setDefaultQuality(height) }
     fun setDefaultSubtitleLang(lang: String) = viewModelScope.launch { settingsRepo.setDefaultSubtitleLang(lang) }
     fun castActivePlayerToTv(currentPositionMs: Long): Boolean {
@@ -954,7 +820,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 title = p.title,
                 season = p.season,
                 episode = p.episode,
-                source = currentSettings.selectedSource,
                 positionMs = currentPositionMs,
                 streamUrl = p.streamResult?.streamUrl,
                 streamHeaders = p.streamResult?.headers ?: emptyMap(),
@@ -968,8 +833,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAutoCheckUpdates(enabled: Boolean) = viewModelScope.launch { settingsRepo.setAutoCheckUpdates(enabled) }
     fun setStreamTimeoutSeconds(seconds: Int) = viewModelScope.launch { settingsRepo.setStreamTimeoutSeconds(seconds) }
     fun setTimeoutAction(action: TimeoutAction) = viewModelScope.launch { settingsRepo.setTimeoutAction(action) }
-    fun setPreferredServer(source: SourceProvider, serverLabel: String?) =
-        viewModelScope.launch { settingsRepo.setPreferredServer(source, serverLabel) }
     fun disconnectTvClients() { tvRemoteServer?.disconnectAll() }
 
     fun pairWithTv(host: String, port: Int, pin: String) {
@@ -1079,7 +942,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         lastClosedSession = null
         if (_searchQuery.value.isNotEmpty() || _searchFilters.value.isActive) {
             _searchQuery.value = ""
-            _searchFilters.value = SearchFilters().sanitizedFor(_searchProvider.value)
+            _searchFilters.value = SearchFilters()
             runSearch(debounce = false)
         }
         _session.value = next

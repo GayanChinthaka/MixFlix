@@ -308,7 +308,7 @@ class TmdbRepository(
         val from = fromYear?.let { "$it-01-01" }
         val to = listOfNotNull(toYear?.let { "$it-12-31" }, todayCap).minOrNull()
         val needsVotes = filters.minRating > 0 || filters.sort == SearchSort.RATING
-        val includeAdult = filters.category == SearchCategory.ADULT_RATED || filters.category == SearchCategory.XXX
+        val includeAdult = filters.category == SearchCategory.ADULT_RATED
         val responses = filters.mediaTypes().map { type ->
             async {
                 val cat = filters.category?.queryFor(type)

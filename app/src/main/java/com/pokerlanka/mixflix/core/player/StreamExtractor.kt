@@ -12,99 +12,11 @@ import android.webkit.WebViewClient
 import androidx.webkit.WebViewCompat
 import androidx.webkit.WebViewFeature
 import com.pokerlanka.mixflix.core.adblock.AdBlockEngine
-import com.pokerlanka.mixflix.core.model.MediaType
-import com.pokerlanka.mixflix.core.model.SourceProvider
 import com.pokerlanka.mixflix.core.model.StreamResult
 import com.pokerlanka.mixflix.core.model.SubtitleTrack
+import com.pokerlanka.mixflix.core.servers.PlayerServer
 import com.pokerlanka.mixflix.core.util.AppLog
 import java.util.concurrent.atomic.AtomicBoolean
-
-object EmbedUrlBuilder {
-
-    fun buildCandidateUrls(
-        mediaId: Int,
-        mediaType: MediaType,
-        season: Int,
-        episode: Int,
-        source: SourceProvider,
-        preferredLabels: List<String> = emptyList()
-    ): List<Pair<String, String>> {
-        val candidates = buildInDefaultOrder(mediaId, mediaType, season, episode, source)
-        // Servers in preferredLabels go first, in that order (the viewer's chosen server, then
-        // the one that worked last time). The rest keep their usual order. A label this media
-        // type does not have is ignored.
-        val preferred = preferredLabels.distinct().mapNotNull { label -> candidates.firstOrNull { it.first == label } }
-        return preferred + (candidates - preferred.toSet())
-    }
-
-    /** The server names of [source] for [mediaType], in their usual order. */
-    fun serverLabels(source: SourceProvider, mediaType: MediaType): List<String> =
-        buildInDefaultOrder(mediaId = 0, mediaType = mediaType, season = 1, episode = 1, source = source)
-            .map { it.first }
-
-    private fun buildInDefaultOrder(
-        mediaId: Int,
-        mediaType: MediaType,
-        season: Int,
-        episode: Int,
-        source: SourceProvider
-    ): List<Pair<String, String>> {
-        val filmpireCandidates = when (mediaType) {
-            MediaType.MOVIE -> listOf(
-                "Filmpire • Server 2" to "https://www.filmpire.cc/watch/index.html?type=movie&id=$mediaId&server=2",
-                "Filmpire • Server 3" to "https://www.filmpire.cc/watch/index.html?type=movie&id=$mediaId&server=3",
-                "Filmpire • Server 1" to "https://www.filmpire.cc/watch/index.html?type=movie&id=$mediaId&server=1"
-            )
-            MediaType.TV -> listOf(
-                "Filmpire • Server 2" to "https://www.filmpire.cc/watch/index.html?type=tv&id=$mediaId&season=$season&episode=$episode&server=2",
-                "Filmpire • Server 3" to "https://www.filmpire.cc/watch/index.html?type=tv&id=$mediaId&season=$season&episode=$episode&server=3",
-                "Filmpire • Server 1" to "https://www.filmpire.cc/watch/index.html?type=tv&id=$mediaId&season=$season&episode=$episode&server=1"
-            )
-        }
-
-        val moviepireCandidates = when (mediaType) {
-            MediaType.MOVIE -> listOf(
-                "Moviepire • VidCore" to "https://vidcore.net/movie/$mediaId?autoPlay=true",
-                "Moviepire • VidFast" to "https://vidfast.vc/movie/$mediaId?autoPlay=true&theme=ec1c24&",
-                "Moviepire • VAPlayer" to "https://vaplayer.ru/embed/movie/$mediaId?skin=netflix&color=e50914&autoplay=1&",
-                "Moviepire • ScreenFetch" to "https://screenfetch4.cyou/embed/movie?tmdb=$mediaId",
-                "Moviepire • VidSrc" to "https://vidsrc.me/embed/movie/$mediaId"
-            )
-            MediaType.TV -> listOf(
-                "Moviepire • VidSrc.xyz" to "https://vidsrc.xyz/embed/tv/$mediaId/$season-$episode",
-                "Moviepire • VidFast" to "https://vidfast.vc/tv/$mediaId/$season/$episode?autoPlay=true&theme=ec1c24&nextButton=true&",
-                "Moviepire • VAPlayer" to "https://vaplayer.ru/embed/tv/$mediaId/$season/$episode?skin=netflix&color=e50914&autoplay=1&",
-                "Moviepire • ScreenFetch" to "https://screenfetch4.cyou/embed/tv?tmdb=$mediaId&season=$season&episode=$episode",
-                "Moviepire • VidSrc" to "https://vidsrc.me/embed/tv/$mediaId"
-            )
-        }
-
-        val ytsCandidates = when (mediaType) {
-            MediaType.MOVIE -> listOf(
-                "YTS • LightServ" to "https://en.yts.lu/lightserv/movie/$mediaId",
-                "YTS • VidSrc VIP" to "https://embed.vidsrc.si/embed/movie/$mediaId?autoplay=1&ds_lang=en",
-                "YTS • VidFast" to "https://vidfast.pro/movie/$mediaId?autoPlay=true",
-                "YTS • VidLink" to "https://vidlink.pro/movie/$mediaId?autoplay=true&title=true",
-                "YTS • VidUp" to "https://vidup.to/movie/$mediaId?autoPlay=true",
-                "YTS • VidRock" to "https://vidrock.net/movie/$mediaId"
-            )
-            MediaType.TV -> listOf(
-                "YTS • LightServ" to "https://en.yts.lu/lightserv/tv/$mediaId/$season/$episode",
-                "YTS • VidSrc VIP" to "https://embed.vidsrc.si/embed/tv/$mediaId/$season/$episode?autoplay=1&ds_lang=en",
-                "YTS • VidFast" to "https://vidfast.pro/tv/$mediaId/$season/$episode?autoPlay=true",
-                "YTS • VidLink" to "https://vidlink.pro/tv/$mediaId/$season/$episode?autoplay=true&title=true",
-                "YTS • VidUp" to "https://vidup.to/tv/$mediaId/$season/$episode?autoPlay=true",
-                "YTS • VidRock" to "https://vidrock.net/tv/$mediaId/$season/$episode"
-            )
-        }
-
-        return when (source) {
-            SourceProvider.MOVIEPIRE -> moviepireCandidates
-            SourceProvider.FILMPIRE -> filmpireCandidates
-            SourceProvider.YTS -> ytsCandidates
-        }
-    }
-}
 
 /**
  * Injected into the page and, where supported, into every frame (the video player usually
@@ -172,7 +84,7 @@ private const val BRIDGE_NAME = "MoviepireBridge"
  * Owns one sniffer WebView. Call [release] when the WebView leaves the screen so its
  * page, timers and renderer resources are freed and no late callbacks fire.
  */
-class SnifferHandle internal constructor(private val webView: WebView) {
+class SnifferHandle internal constructor(private val webView: WebView, private val label: String) {
     @Volatile
     internal var released = false
         private set
@@ -180,6 +92,7 @@ class SnifferHandle internal constructor(private val webView: WebView) {
     fun release() {
         if (released) return
         released = true
+        AppLog.i("Closed the page of $label")
         webView.stopLoading()
         webView.evaluateJavascript("window.__mpStop && window.__mpStop()", null)
         webView.removeJavascriptInterface(BRIDGE_NAME)
@@ -196,12 +109,13 @@ class SnifferHandle internal constructor(private val webView: WebView) {
 @SuppressLint("SetJavaScriptEnabled", "AddJavascriptInterface")
 fun configureAdBlockedSnifferWebView(
     webView: WebView,
-    targetUrl: String,
-    sourceLabel: String,
+    server: PlayerServer,
     onStreamDetected: (StreamResult) -> Unit,
     onLoadError: (String) -> Unit
 ): SnifferHandle {
-    val handle = SnifferHandle(webView)
+    val targetUrl = server.url
+    val sourceLabel = server.name
+    val handle = SnifferHandle(webView, server.name)
     val startedAt = SystemClock.elapsedRealtime()
     AppLog.i("Looking for stream on $sourceLabel")
     val subtitles = mutableListOf<SubtitleTrack>()
@@ -292,14 +206,11 @@ fun configureAdBlockedSnifferWebView(
         override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
             val url = request?.url?.toString() ?: return false
             if (AdBlockEngine.shouldBlock(url)) return true
-            if (request.isForMainFrame) {
-                val targetHost = android.net.Uri.parse(targetUrl).host.orEmpty().removePrefix("www.")
-                val newHost = request.url.host.orEmpty().removePrefix("www.")
-                if (newHost.isNotEmpty() && targetHost.isNotEmpty() &&
-                    !newHost.endsWith(targetHost) && !targetHost.endsWith(newHost)
-                ) {
-                    return true
-                }
+            // The page itself may only move to its own site or one servers.json lists for it
+            // (vidfast.pro redirects to vidfast.vc). Anything else is an ad taking over the page.
+            if (request.isForMainFrame && !server.allowsHost(request.url.host.orEmpty())) {
+                AppLog.i("Blocked $sourceLabel from moving to ${request.url.host}")
+                return true
             }
             return false
         }

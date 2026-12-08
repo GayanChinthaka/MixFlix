@@ -1,7 +1,6 @@
 package com.pokerlanka.mixflix.core.remote
 
 import com.pokerlanka.mixflix.core.model.MediaType
-import com.pokerlanka.mixflix.core.model.SourceProvider
 
 data class DiscoveredTv(
     val deviceId: String,
@@ -19,6 +18,7 @@ data class RemoteCommand(
     val title: String? = null,
     val season: Int = 1,
     val episode: Int = 1,
+    /** The stream source of versions before 4.0. Not sent or read since; a 3.x TV takes no value as Moviepire. */
     val source: String? = null,
     val positionMs: Long = 0L,
     val streamUrl: String? = null,
@@ -46,7 +46,6 @@ data class PlayOnTvRequest(
     val title: String,
     val season: Int = 1,
     val episode: Int = 1,
-    val source: SourceProvider,
     val positionMs: Long = 0L,
     val streamUrl: String? = null,
     val streamHeaders: Map<String, String> = emptyMap(),
