@@ -79,6 +79,13 @@ class TvRemoteServer(private val context: Context) {
     private val _controlRequests = MutableSharedFlow<String>(extraBufferCapacity = 16)
     val controlRequests: SharedFlow<String> = _controlRequests.asSharedFlow()
 
+    /**
+     * Signs this TV in to Google with an ID token a paired phone sent, so the TV syncs too.
+     * Set by the screen layer; without it the TV answers that it can't sign in.
+     */
+    @Volatile
+    var onGoogleSignIn: (suspend (idToken: String) -> RemoteSignInResult)? = null
+
     fun start() {
         if (server != null) return
         server = embeddedServer(CIO, port = DEFAULT_PORT) {
@@ -150,7 +157,26 @@ class TvRemoteServer(private val context: Context) {
                                             source = source,
                                             positionMs = cmd.positionMs,
                                             streamUrl = cmd.streamUrl,
-                                            streamHeaders = headersMap
+                                            streamHeaders = headersMap,
+                                            profileId = cmd.profileId
+                                        )
+                                    )
+                                }
+                                "GOOGLE_SIGN_IN" -> {
+                                    if (!isPaired) continue
+                                    val token = cmd.idToken ?: continue
+                                    val result = onGoogleSignIn?.invoke(token)
+                                        ?: RemoteSignInResult(false, context.getString(R.string.sync_error_not_configured))
+                                    send(
+                                        Frame.Text(
+                                            gson.toJson(
+                                                RemoteResponse(
+                                                    type = "SIGN_IN_RESULT",
+                                                    tvName = tvDisplayName,
+                                                    message = result.message,
+                                                    success = result.success
+                                                )
+                                            )
                                         )
                                     )
                                 }

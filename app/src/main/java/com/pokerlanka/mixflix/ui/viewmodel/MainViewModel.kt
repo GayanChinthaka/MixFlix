@@ -1,15 +1,37 @@
 package com.pokerlanka.mixflix.ui.viewmodel
 
+import android.app.Activity
 import android.app.Application
 import android.content.res.Configuration
+import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.pokerlanka.mixflix.core.adblock.AdBlockEngine
-import com.pokerlanka.mixflix.core.database.AppDatabase
+import com.pokerlanka.mixflix.core.account.AccountRepository
+import com.pokerlanka.mixflix.core.account.ActiveSession
+import com.pokerlanka.mixflix.core.account.GUEST_PROFILE_ID
+import com.pokerlanka.mixflix.core.account.LibraryRepository
+import com.pokerlanka.mixflix.core.account.SecretCheck
+import com.pokerlanka.mixflix.core.database.AccountEntity
+import com.pokerlanka.mixflix.core.database.ProfileEntity
 import com.pokerlanka.mixflix.core.database.WatchHistoryEntity
 import com.pokerlanka.mixflix.core.database.WatchedEntity
 import com.pokerlanka.mixflix.core.database.WatchlistEntity
-import androidx.room.withTransaction
+import com.pokerlanka.mixflix.core.remote.RemoteSignInResult
+import com.pokerlanka.mixflix.core.sync.ConnectOutcome
+import com.pokerlanka.mixflix.core.sync.GoogleSignInHelper
+import com.pokerlanka.mixflix.core.sync.SyncException
+import com.pokerlanka.mixflix.core.sync.SyncManager
+import com.pokerlanka.mixflix.core.sync.SyncStatus
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flowOf
+import kotlin.coroutines.cancellation.CancellationException
 import com.pokerlanka.mixflix.core.model.Episode
 import com.pokerlanka.mixflix.core.model.MediaDetails
 import com.pokerlanka.mixflix.core.model.MediaItem
@@ -105,7 +127,9 @@ data class PlayerSessionState(
     val streamResult: StreamResult? = null,
     val onlineSubtitles: List<SubtitleTrack> = emptyList(),
     val isLoadingSubtitles: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    /** Whose Continue Watching this playback is saved to: a profile, or Guest. */
+    val profileId: String = GUEST_PROFILE_ID
 )
 
 private const val PAIRING_TIMEOUT_MS = 10_000L
@@ -115,6 +139,10 @@ private const val SEARCH_DEBOUNCE_MS = 350L
 /** Pages that add nothing new after filtering, in a row, before paging stops. */
 private const val MAX_EMPTY_LOADS_IN_ROW = 3
 
+/** After the account PIN is given, account and profile changes stay open this long. */
+private const val ACCOUNT_UNLOCK_MS = 5 * 60 * 1000L
+
+@OptIn(ExperimentalCoroutinesApi::class)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     val isTvDevice: Boolean = (application.resources.configuration.uiMode and
@@ -123,8 +151,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repo = TmdbRepository(isTv = isTvDevice)
     private val ytsRepo = YtsRepository()
     private val subtitleRepo = SubtitleRepository(application)
-    private val db = AppDatabase.getInstance(application)
     private val settingsRepo = AppSettingsRepository(application)
+    private val accountRepo = AccountRepository(application)
+    private val library = LibraryRepository(application)
+    private val sync = SyncManager.get(application)
+    private val googleSignIn = GoogleSignInHelper(application)
 
     val tvRemoteServer: TvRemoteServer? = if (isTvDevice) TvRemoteServer(application) else null
     val phoneRemoteClient: PhoneRemoteClient? = if (!isTvDevice) PhoneRemoteClient(application) else null
@@ -132,14 +163,69 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val settings: StateFlow<UserSettings> = settingsRepo.settingsFlow
         .stateIn(viewModelScope, SharingStarted.Eagerly, UserSettings())
 
-    val watchlist: StateFlow<List<WatchlistEntity>> = db.watchlistDao().observeAll()
+    val account: StateFlow<AccountEntity?> = accountRepo.account
+        .stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val profiles: StateFlow<List<ProfileEntity>> = accountRepo.profiles
+        .stateIn(viewModelScope, SharingStarted.Eagerly, emptyList())
+
+    private val _session = MutableStateFlow<ActiveSession>(ActiveSession.Guest)
+
+    /** Who is using the app: Guest (where it starts) or a profile. */
+    val session: StateFlow<ActiveSession> = _session.asStateFlow()
+
+    private val _profilePickerOpen = MutableStateFlow(false)
+
+    /** "Who's watching?" is open over the app. */
+    val profilePickerOpen: StateFlow<Boolean> = _profilePickerOpen.asStateFlow()
+
+    /** The id the open lists are saved under: the profile's, or Guest's. */
+    private val activeProfileId: StateFlow<String> = _session
+        .map { it.listId }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, GUEST_PROFILE_ID)
+
+    /** The profile in use; null for Guest. */
+    val activeProfile: StateFlow<ProfileEntity?> = combine(_session, accountRepo.profiles) { session, profiles ->
+        (session as? ActiveSession.Member)?.let { member -> profiles.firstOrNull { it.id == member.profileId } }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+
+    val syncStatus: StateFlow<SyncStatus> = sync.status
+
+    /** False when this build has no Google set-up (google-services.json). */
+    val isGoogleSignInAvailable: Boolean get() = googleSignIn.isAvailable
+
+    /** Messages that come from outside a button press, such as a phone signing this TV in. */
+    private val _notices = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val notices: SharedFlow<String> = _notices.asSharedFlow()
+
+    /** The paired TV's answer after this phone asked it to sign in to Google. */
+    val tvSignInResults: Flow<RemoteSignInResult> = phoneRemoteClient?.signInResults ?: emptyFlow()
+
+    val watchlist: StateFlow<List<WatchlistEntity>> = activeProfileId
+        .flatMapLatest { id -> library.watchlist(id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val watched: StateFlow<List<WatchedEntity>> = db.watchedDao().observeAll()
+    val watched: StateFlow<List<WatchedEntity>> = activeProfileId
+        .flatMapLatest { id -> library.watched(id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-    val watchHistory: StateFlow<List<WatchHistoryEntity>> = db.watchHistoryDao().observeRecent()
+    val watchHistory: StateFlow<List<WatchHistoryEntity>> = activeProfileId
+        .flatMapLatest { id -> library.history(id) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    /**
+     * Continue Watching for the Android TV home row: the profile in use, or Guest's. A
+     * profile with a PIN shows Guest's instead, so the row doesn't show what the PIN hides.
+     */
+    private val tvRowHistory: Flow<List<WatchHistoryEntity>> =
+        combine(_session, accountRepo.profiles) { session, profiles ->
+            val member = (session as? ActiveSession.Member)?.profileId
+            profiles.firstOrNull { it.id == member && it.pinHash == null }?.id ?: GUEST_PROFILE_ID
+        }
+            .distinctUntilChanged()
+            .flatMapLatest { id -> library.history(id) }
+
+    private var accountUnlockedUntil = 0L
 
     private val _updateState = MutableStateFlow<UpdateCheckState>(UpdateCheckState.Idle)
     val updateState: StateFlow<UpdateCheckState> = _updateState.asStateFlow()
@@ -203,6 +289,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     init {
         viewModelScope.launch {
+            // The open profile was deleted, here or on another device: back to Guest.
+            combine(_session, accountRepo.profiles) { s, p -> s to p }.collect { (session, profiles) ->
+                if (session is ActiveSession.Member && profiles.none { it.id == session.profileId }) selectGuest()
+            }
+        }
+        viewModelScope.launch {
             // Quietly look for a new release once per start; the Updater page shows the result.
             if (settingsRepo.settingsFlow.first().autoCheckUpdates) checkForUpdates()
         }
@@ -222,9 +314,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
         if (isTvDevice) {
             publishTvHomeChannels()
+            tvRemoteServer?.onGoogleSignIn = { token -> signInFromPhone(token) }
             tvRemoteServer?.start()
             viewModelScope.launch {
                 tvRemoteServer?.playRequests?.collect { req ->
+                    // Save progress to the phone's profile (or Guest) when this TV has it too
+                    // (they sync); else to whoever is using the TV. The TV's screens stay as they are.
+                    val phoneProfile = req.profileId?.takeIf { id ->
+                        id == GUEST_PROFILE_ID || profiles.value.any { it.id == id }
+                    }
                     playOnThisDevice(
                         mediaId = req.mediaId,
                         mediaType = req.mediaType,
@@ -240,7 +338,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         resumePositionMs = req.positionMs,
                         preloadedStream = req.streamUrl?.let { url ->
                             StreamResult(streamUrl = url, headers = req.streamHeaders, sourceLabel = "Cast from Phone")
-                        }
+                        },
+                        profileId = phoneProfile ?: activeProfileId.value
                     )
                 }
             }
@@ -326,7 +425,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun publishTvHomeChannels() {
         viewModelScope.launch {
             combine(
-                db.watchHistoryDao().observeRecent(),
+                tvRowHistory,
                 _homeState
             ) { history, home -> history to home }
                 .filter { (_, home) -> !home.isLoading }
@@ -579,76 +678,46 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    fun isInWatchlist(mediaId: Int, mediaType: MediaType) =
-        db.watchlistDao().observeIsSaved("${mediaType.apiPath}_$mediaId")
+    fun isInWatchlist(mediaId: Int, mediaType: MediaType): Flow<Boolean> = activeProfileId.flatMapLatest { id ->
+        library.isInWatchlist(id, "${mediaType.apiPath}_$mediaId")
+    }
 
-    fun isWatched(mediaId: Int, mediaType: MediaType) =
-        db.watchedDao().observeIsWatched("${mediaType.apiPath}_$mediaId")
+    fun isWatched(mediaId: Int, mediaType: MediaType): Flow<Boolean> = activeProfileId.flatMapLatest { id ->
+        library.isWatched(id, "${mediaType.apiPath}_$mediaId")
+    }
 
     /** Adds the title to the watchlist, or takes it off. Adding it clears its Watched mark. */
     fun toggleWatchlist(details: MediaDetails) {
+        val profileId = activeProfileId.value
         viewModelScope.launch {
-            val key = "${details.mediaType.apiPath}_${details.id}"
-            suspendRunCatching {
-                db.withTransaction {
-                    if (db.watchlistDao().exists(key)) {
-                        db.watchlistDao().deleteByKey(key)
-                    } else {
-                        db.watchlistDao().insert(
-                            WatchlistEntity(
-                                key = key,
-                                mediaId = details.id,
-                                mediaType = details.mediaType.apiPath,
-                                title = details.title,
-                                posterUrl = details.posterUrl,
-                                backdropUrl = details.backdropUrl,
-                                rating = details.rating,
-                                releaseYear = details.releaseYear
-                            )
-                        )
-                        db.watchedDao().deleteByKey(key)
-                    }
-                }
-            }.onFailure { AppLog.e("Could not update the watchlist for $key", it) }
+            suspendRunCatching { library.toggleWatchlist(profileId, details) }
+                .onFailure { AppLog.e("Could not update the watchlist for ${details.mediaType.apiPath} ${details.id}", it) }
         }
     }
 
     /** Marks the title as watched, or clears the mark. Marking it takes it off the watchlist. */
     fun toggleWatched(details: MediaDetails) {
+        val profileId = activeProfileId.value
         viewModelScope.launch {
-            val key = "${details.mediaType.apiPath}_${details.id}"
-            suspendRunCatching {
-                db.withTransaction {
-                    if (db.watchedDao().exists(key)) {
-                        db.watchedDao().deleteByKey(key)
-                    } else {
-                        db.watchedDao().insert(
-                            WatchedEntity(
-                                key = key,
-                                mediaId = details.id,
-                                mediaType = details.mediaType.apiPath,
-                                title = details.title,
-                                posterUrl = details.posterUrl,
-                                backdropUrl = details.backdropUrl,
-                                rating = details.rating,
-                                releaseYear = details.releaseYear
-                            )
-                        )
-                        db.watchlistDao().deleteByKey(key)
-                    }
-                }
-            }.onFailure { AppLog.e("Could not update the Watched list for $key", it) }
+            suspendRunCatching { library.toggleWatched(profileId, details) }
+                .onFailure { AppLog.e("Could not update the Watched list for ${details.mediaType.apiPath} ${details.id}", it) }
         }
     }
 
-    fun removeFromWatchlist(key: String) = viewModelScope.launch {
-        suspendRunCatching { db.watchlistDao().deleteByKey(key) }
-            .onFailure { AppLog.e("Could not remove $key from the watchlist", it) }
+    fun removeFromWatchlist(key: String) {
+        val profileId = activeProfileId.value
+        viewModelScope.launch {
+            suspendRunCatching { library.removeFromWatchlist(profileId, key) }
+                .onFailure { AppLog.e("Could not remove $key from the watchlist", it) }
+        }
     }
 
-    fun removeFromWatched(key: String) = viewModelScope.launch {
-        suspendRunCatching { db.watchedDao().deleteByKey(key) }
-            .onFailure { AppLog.e("Could not remove $key from the Watched list", it) }
+    fun removeFromWatched(key: String) {
+        val profileId = activeProfileId.value
+        viewModelScope.launch {
+            suspendRunCatching { library.removeFromWatched(profileId, key) }
+                .onFailure { AppLog.e("Could not remove $key from the Watched list", it) }
+        }
     }
 
     fun playOnThisDevice(
@@ -663,7 +732,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         totalEpisodesInSeason: Int = 1,
         sourceOverride: SourceProvider? = null,
         resumePositionMs: Long? = null,
-        preloadedStream: StreamResult? = null
+        preloadedStream: StreamResult? = null,
+        profileId: String = activeProfileId.value
     ) {
         subtitleJob?.cancel()
         lastClosedSession = null
@@ -683,12 +753,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     season = season,
                     episode = episode,
                     totalEpisodesInSeason = totalEpisodesInSeason,
-                    error = getApplication<Application>().getString(R.string.error_not_found)
+                    error = getApplication<Application>().getString(R.string.error_not_found),
+                    profileId = profileId
                 )
                 return@launch
             }
             val savedPos = resumePositionMs ?: run {
-                val history = db.watchHistoryDao().getByKey("${mediaType.apiPath}_$resolvedId")
+                val key = "${mediaType.apiPath}_$resolvedId"
+                val history = library.getHistory(profileId, key)
                 if (history != null && (mediaType == MediaType.MOVIE ||
                         (history.seasonNumber == season && history.episodeNumber == episode))) {
                     history.positionMs
@@ -727,7 +799,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 selectedServerIndex = 0,
                 isLoadingStream = preloadedStream == null,
                 streamResult = preloadedStream,
-                isLoadingSubtitles = true
+                isLoadingSubtitles = true,
+                profileId = profileId
             )
 
             tvRemoteServer?.broadcastStatus(title, true)
@@ -790,7 +863,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 title = title,
                 season = season,
                 episode = episode,
-                source = currentSettings.selectedSource
+                source = currentSettings.selectedSource,
+                profileId = activeProfileId.value
             )
         )
     }
@@ -807,7 +881,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             season = p.season,
             episode = p.episode,
             totalEpisodesInSeason = p.totalEpisodesInSeason,
-            resumePositionMs = p.initialPositionMs
+            resumePositionMs = p.initialPositionMs,
+            profileId = p.profileId
         )
     }
 
@@ -824,31 +899,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             season = p.season,
             episode = nextEp,
             totalEpisodesInSeason = p.totalEpisodesInSeason,
-            resumePositionMs = 0L
+            resumePositionMs = 0L,
+            profileId = p.profileId
         )
     }
 
     fun saveProgress(positionMs: Long, durationMs: Long) {
-        val p = _playerState.value.takeIf { it.active } ?: lastClosedSession ?: return
+        val active = _playerState.value.takeIf { it.active }
+        val p = active ?: lastClosedSession ?: return
         if (p.mediaId <= 0 || durationMs <= 0L) return
+        val key = "${p.mediaType.apiPath}_${p.mediaId}"
+        val entry = WatchHistoryEntity(
+            profileId = p.profileId,
+            key = key,
+            mediaId = p.mediaId,
+            mediaType = p.mediaType.apiPath,
+            title = p.title,
+            posterUrl = p.posterUrl,
+            backdropUrl = p.backdropUrl,
+            seasonNumber = p.season,
+            episodeNumber = p.episode,
+            episodeTitle = p.subtitle,
+            positionMs = positionMs,
+            durationMs = durationMs
+        )
         viewModelScope.launch {
-            suspendRunCatching {
-                db.watchHistoryDao().upsert(
-                    WatchHistoryEntity(
-                        key = "${p.mediaType.apiPath}_${p.mediaId}",
-                        mediaId = p.mediaId,
-                        mediaType = p.mediaType.apiPath,
-                        title = p.title,
-                        posterUrl = p.posterUrl,
-                        backdropUrl = p.backdropUrl,
-                        seasonNumber = p.season,
-                        episodeNumber = p.episode,
-                        episodeTitle = p.subtitle,
-                        positionMs = positionMs,
-                        durationMs = durationMs
-                    )
-                )
-            }.onFailure { AppLog.w("Could not save progress for ${p.mediaType.apiPath} ${p.mediaId}", it) }
+            // The save after the player closed is the last one: the cloud gets it at once.
+            suspendRunCatching { library.saveProgress(entry, final = active == null) }
+                .onFailure { AppLog.w("Could not save progress for ${p.mediaType.apiPath} ${p.mediaId}", it) }
         }
     }
 
@@ -879,7 +957,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 source = currentSettings.selectedSource,
                 positionMs = currentPositionMs,
                 streamUrl = p.streamResult?.streamUrl,
-                streamHeaders = p.streamResult?.headers ?: emptyMap()
+                streamHeaders = p.streamResult?.headers ?: emptyMap(),
+                profileId = p.profileId
             )
         )
     }
@@ -913,8 +992,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         phoneRemoteClient?.disconnect()
         viewModelScope.launch { settingsRepo.clearPairedTv() }
     }
-    fun clearHistory() = viewModelScope.launch { db.watchHistoryDao().clearAll() }
-    fun removeFromHistory(key: String) = viewModelScope.launch { db.watchHistoryDao().deleteByKey(key) }
+    /** Clears Continue Watching for the profile in use. */
+    fun clearHistory() {
+        val profileId = activeProfileId.value
+        viewModelScope.launch {
+            suspendRunCatching { library.clearHistory(profileId) }
+                .onFailure { AppLog.e("Could not clear the watch history", it) }
+        }
+    }
+
+    fun removeFromHistory(key: String) {
+        val profileId = activeProfileId.value
+        viewModelScope.launch {
+            suspendRunCatching { library.removeFromHistory(profileId, key) }
+                .onFailure { AppLog.e("Could not remove $key from Continue Watching", it) }
+        }
+    }
 
     /** Recalculates [cacheSizeBytes] off the main thread. */
     fun refreshCacheSize() {
@@ -953,6 +1046,174 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             _updateState.value = MixFlixUpdater.checkForUpdates()
         }
     }
+
+    // ---- Account and profiles ---------------------------------------------------------------
+
+    /** The app came to the front: pick up changes from other devices. */
+    fun onAppForeground() = sync.resume()
+
+    fun onAppBackground() = sync.pause()
+
+    fun openProfilePicker() {
+        _profilePickerOpen.value = true
+    }
+
+    fun closeProfilePicker() {
+        _profilePickerOpen.value = false
+    }
+
+    fun selectProfile(profileId: String) {
+        switchTo(ActiveSession.Member(profileId))
+    }
+
+    fun selectGuest() {
+        switchTo(ActiveSession.Guest)
+    }
+
+    private fun switchTo(next: ActiveSession) {
+        _profilePickerOpen.value = false
+        if (_session.value == next) return
+        // What one person did must not show to the next: their search, and the account unlock.
+        accountUnlockedUntil = 0L
+        if (_playerState.value.active) closePlayer()
+        lastClosedSession = null
+        if (_searchQuery.value.isNotEmpty() || _searchFilters.value.isActive) {
+            _searchQuery.value = ""
+            _searchFilters.value = SearchFilters().sanitizedFor(_searchProvider.value)
+            runSearch(debounce = false)
+        }
+        _session.value = next
+    }
+
+    suspend fun checkPin(profileId: String, pin: String): SecretCheck = accountRepo.checkPin(profileId, pin)
+
+    /** True when there is no account PIN, or it was given in the last few minutes. */
+    fun isAccountUnlocked(): Boolean =
+        account.value?.pinHash == null || SystemClock.elapsedRealtime() < accountUnlockedUntil
+
+    suspend fun unlockAccount(pin: String): SecretCheck =
+        accountRepo.checkAccountPin(pin).also { if (it == SecretCheck.Ok) markAccountUnlocked() }
+
+    private fun markAccountUnlocked() {
+        accountUnlockedUntil = SystemClock.elapsedRealtime() + ACCOUNT_UNLOCK_MS
+    }
+
+    /** Creates the household account, with an optional account PIN. */
+    suspend fun createAccount(name: String, pin: String?) = inViewModel {
+        accountRepo.createAccount(name, pin)
+        markAccountUnlocked()
+    }
+
+    suspend fun createProfile(name: String, avatar: Int, pin: String?): ProfileEntity =
+        inViewModel { accountRepo.createProfile(name, avatar, pin) }
+
+    suspend fun updateProfile(id: String, name: String, avatar: Int) =
+        inViewModel { accountRepo.updateProfile(id, name, avatar) }
+
+    suspend fun setProfilePin(id: String, pin: String?) = inViewModel { accountRepo.setProfilePin(id, pin) }
+
+    suspend fun deleteProfile(id: String): Boolean = inViewModel { accountRepo.deleteProfile(id) }
+
+    suspend fun renameAccount(name: String) = inViewModel { accountRepo.renameAccount(name) }
+
+    /** Sets or removes the account PIN. Whoever set it stays unlocked for a while. */
+    suspend fun setAccountPin(pin: String?) = inViewModel {
+        accountRepo.setAccountPin(pin)
+        markAccountUnlocked()
+    }
+
+    /** Connects this device to a Google account and starts syncing. */
+    suspend fun connectGoogle(activity: Activity): ConnectOutcome = inViewModel {
+        val identity = googleSignIn.signIn(activity)
+        connectWithToken(identity.idToken, identity.givenName ?: identity.displayName)
+    }
+
+    suspend fun disconnectGoogle() = inViewModel {
+        sync.disconnect()
+        googleSignIn.clear()
+    }
+
+    /** False when the cloud did not answer. */
+    suspend fun syncNow(): Boolean = inViewModel { sync.syncNow() }
+
+    /**
+     * Forgot the account PIN: the owner proves it is them by signing in with the Google
+     * account this device syncs with. Then the account PIN can be set again.
+     */
+    suspend fun verifyAccountOwner(activity: Activity): Boolean = inViewModel {
+        val email = accountRepo.getAccount()?.googleEmail ?: return@inViewModel false
+        val identity = googleSignIn.signIn(activity, preferSignedIn = true)
+        identity.email.equals(email, ignoreCase = true).also { if (it) markAccountUnlocked() }
+    }
+
+    /**
+     * Phone: signs the paired TV in to this phone's Google account, so it syncs too. The TV
+     * answers through [tvSignInResults]. Returns false when the TV is not connected.
+     */
+    suspend fun signInPairedTv(activity: Activity): Boolean = inViewModel {
+        val client = phoneRemoteClient ?: return@inViewModel false
+        val email = accountRepo.getAccount()?.googleEmail
+        val identity = googleSignIn.signIn(activity, preferSignedIn = true)
+        if (email != null && !identity.email.equals(email, ignoreCase = true)) {
+            throw SyncException(R.string.sync_error_choose_same_account)
+        }
+        client.sendGoogleSignIn(identity.idToken)
+    }
+
+    /** Creates the account if needed, connects, and keeps the open profile open if its lists moved. */
+    private suspend fun connectWithToken(idToken: String, suggestedName: String?): ConnectOutcome {
+        if (accountRepo.getAccount() == null) {
+            val name = suggestedName?.takeIf { it.isNotBlank() }
+                ?: getApplication<Application>().getString(R.string.account_default_name)
+            accountRepo.createAccount(name, null)
+        }
+        val outcome = sync.connect(idToken)
+        (_session.value as? ActiveSession.Member)?.let { member ->
+            val targetId = outcome.profileTarget[member.profileId]
+            val target = targetId?.let { accountRepo.getProfile(it) }
+            when {
+                target == null -> selectGuest()
+                target.id == member.profileId -> Unit
+                // Its lists joined a profile with a PIN: that PIN must be given first.
+                target.pinHash != null -> selectGuest()
+                else -> selectProfile(target.id)
+            }
+        }
+        return outcome
+    }
+
+    /** TV: a paired phone sent a Google ID token for this TV to sync with. */
+    private suspend fun signInFromPhone(idToken: String): RemoteSignInResult {
+        val app = getApplication<Application>()
+        if (!sync.isConfigured) return RemoteSignInResult(false, app.getString(R.string.sync_error_not_configured))
+        val account = accountRepo.getAccount()
+        val email = GoogleSignInHelper.emailInToken(idToken).orEmpty()
+        if (account?.googleUid != null && sync.status.value !is SyncStatus.SignInAgain) {
+            return if (email.equals(account.googleEmail, ignoreCase = true)) {
+                RemoteSignInResult(true, app.getString(R.string.remote_sign_in_already, account.googleEmail))
+            } else {
+                RemoteSignInResult(false, app.getString(R.string.remote_sign_in_other_account, account.googleEmail.orEmpty()))
+            }
+        }
+        return try {
+            inViewModel { connectWithToken(idToken, GoogleSignInHelper.givenNameInToken(idToken)) }
+            _notices.tryEmit(app.getString(R.string.sync_signed_in_by_phone, email))
+            RemoteSignInResult(true, app.getString(R.string.remote_sign_in_done, tvRemoteServer?.tvDisplayName.orEmpty(), email))
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: SyncException) {
+            RemoteSignInResult(false, app.getString(e.messageRes))
+        } catch (e: Throwable) {
+            AppLog.w("A phone could not sign this TV in", e)
+            RemoteSignInResult(false, app.getString(R.string.sync_error_sign_in))
+        }
+    }
+
+    /**
+     * Runs [block] in the view model, so leaving the screen that asked for it doesn't stop it
+     * half-way (a merge must finish). The caller still gets the answer while it waits.
+     */
+    private suspend fun <T> inViewModel(block: suspend () -> T): T = viewModelScope.async { block() }.await()
 
     override fun onCleared() {
         super.onCleared()

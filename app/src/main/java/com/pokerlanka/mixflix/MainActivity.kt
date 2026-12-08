@@ -33,6 +33,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
@@ -76,6 +78,13 @@ import com.pokerlanka.mixflix.ui.theme.TextPrimary
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
 import com.pokerlanka.mixflix.ui.theme.MoviepireTheme
 import com.pokerlanka.mixflix.ui.viewmodel.MainViewModel
+import com.pokerlanka.mixflix.core.account.ActiveSession
+import com.pokerlanka.mixflix.core.sync.SyncStatus
+import com.pokerlanka.mixflix.ui.components.GuestAvatar
+import com.pokerlanka.mixflix.ui.components.ProfileAvatar
+import com.pokerlanka.mixflix.ui.screens.AccountHeader
+import com.pokerlanka.mixflix.ui.screens.AccountSettingsHost
+import com.pokerlanka.mixflix.ui.screens.ProfilePickerHost
 import kotlinx.coroutines.flow.MutableStateFlow
 
 private enum class AppTab(@StringRes val labelRes: Int, val icon: ImageVector) {
@@ -160,6 +169,16 @@ class MainActivity : ComponentActivity() {
                 )
             }
         }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        viewModel.onAppForeground()
+    }
+
+    override fun onStop() {
+        super.onStop()
+        viewModel.onAppBackground()
     }
 
     // The activity is singleTop: a channel click while the app is open arrives here, not in onCreate.
@@ -253,6 +272,10 @@ private fun MoviepireRoot(
     val settings by viewModel.settings.collectAsState()
     val updateState by viewModel.updateState.collectAsState()
     val cacheSizeBytes by viewModel.cacheSizeBytes.collectAsState()
+    val profilePickerOpen by viewModel.profilePickerOpen.collectAsState()
+    val session by viewModel.session.collectAsState()
+    val activeProfile by viewModel.activeProfile.collectAsState()
+    val syncStatus by viewModel.syncStatus.collectAsState()
 
     val discoveredTvs by (viewModel.phoneRemoteClient?.discoveredTvs
         ?: remember { MutableStateFlow(emptyList()) }).collectAsState()
@@ -267,6 +290,26 @@ private fun MoviepireRoot(
 
     val context = androidx.compose.ui.platform.LocalContext.current
     val hiddenTvRows by TvHomeChannelsManager.hiddenChannels.collectAsState()
+
+    // Messages from outside a button press: a phone signed this TV in, or a TV answered this phone.
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        viewModel.notices.collect { Toast.makeText(context, it, Toast.LENGTH_LONG).show() }
+    }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        viewModel.tvSignInResults.collect { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
+    }
+
+    // Someone else took over: start them on Home, not on the last person's title or tab.
+    var lastSession by remember { mutableStateOf<ActiveSession?>(null) }
+    androidx.compose.runtime.LaunchedEffect(session) {
+        val before = lastSession
+        if (before != null && before != session) {
+            selectedDetail = null
+            currentTab = AppTab.HOME
+            myListSection = MyListSection.WATCHLIST
+        }
+        lastSession = session
+    }
 
     // Kept here, above the screens, so opening a title and coming back keeps the place in
     // the results. A new search (text, filters or source) starts again at the top.
@@ -339,6 +382,13 @@ private fun MoviepireRoot(
             onBack = { viewModel.closePlayer() }
         )
         }
+        return
+    }
+
+    // "Who's watching?", opened from the app. Back closes it. Playback above still shows,
+    // so a phone can cast to a TV that has it open.
+    if (profilePickerOpen) {
+        ProfilePickerHost(viewModel = viewModel, isTv = isTv)
         return
     }
 
@@ -486,6 +536,21 @@ private fun MoviepireRoot(
                 AppTab.SETTINGS -> SettingsScreen(
                     settings = settings,
                     isTv = isTv,
+                    accountHeader = AccountHeader(
+                        profileName = activeProfile?.name,
+                        avatar = activeProfile?.avatar ?: 0,
+                        syncSummary = when (val status = syncStatus) {
+                            SyncStatus.NotConfigured -> stringResource(R.string.sync_summary_unavailable)
+                            SyncStatus.Off -> stringResource(R.string.sync_summary_off)
+                            SyncStatus.Connecting -> stringResource(R.string.sync_connecting)
+                            is SyncStatus.On -> stringResource(R.string.sync_on, status.email)
+                            is SyncStatus.SignInAgain -> stringResource(R.string.sync_summary_sign_in_again)
+                        }
+                    ),
+                    onSwitchProfile = { viewModel.openProfilePicker() },
+                    accountScreen = { onBack ->
+                        AccountSettingsHost(viewModel = viewModel, isTv = isTv, pairedTvName = pairedTvName, onBack = onBack)
+                    },
                     tvPairingPin = viewModel.tvRemoteServer?.pairingPin,
                     tvName = viewModel.tvRemoteServer?.tvDisplayName,
                     tvIpAddress = viewModel.tvRemoteServer?.getLocalIpAddress(),
@@ -517,6 +582,19 @@ private fun MoviepireRoot(
                     onCheckUpdates = { viewModel.checkForUpdates() }
                 )
             }
+            // Phone: who is watching, in the corner of Home; tap to switch.
+            if (!isTv && currentTab == AppTab.HOME) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { viewModel.openProfilePicker() }
+                ) {
+                    val profile = activeProfile
+                    if (profile == null) GuestAvatar(34.dp) else ProfileAvatar(profile.name, profile.avatar, 34.dp)
+                }
+            }
         }
     }
 
@@ -533,6 +611,14 @@ private fun MoviepireRoot(
                     .background(AppSurface),
                 contentAlignment = Alignment.Center
             ) {
+                TvProfileButton(
+                    name = activeProfile?.name,
+                    avatar = activeProfile?.avatar ?: 0,
+                    onClick = { viewModel.openProfilePicker() },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(bottom = 16.dp)
+                )
                 Column(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
@@ -606,5 +692,29 @@ private fun MoviepireRoot(
                     .padding(innerPadding)
             )
         }
+    }
+}
+
+/** TV: who is watching, at the foot of the side rail (null name: Guest). Opens "Who's watching?". */
+@Composable
+private fun TvProfileButton(
+    name: String?,
+    avatar: Int,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    var isFocused by remember { mutableStateOf(false) }
+    Box(
+        modifier = modifier
+            .size(42.dp)
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isFocused) TextPrimary else Color.Transparent)
+            .padding(3.dp)
+            .onFocusChanged { isFocused = it.isFocused }
+            .focusable()
+            .clickable(onClick = onClick),
+        contentAlignment = Alignment.Center
+    ) {
+        if (name == null) GuestAvatar(36.dp) else ProfileAvatar(name, avatar, 36.dp)
     }
 }

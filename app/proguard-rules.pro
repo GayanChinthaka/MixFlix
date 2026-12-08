@@ -31,3 +31,10 @@
 -dontwarn java.lang.management.ManagementFactory
 -dontwarn java.lang.management.RuntimeMXBean
 -dontwarn org.slf4j.impl.StaticLoggerBinder
+
+# --- Credential Manager (Google sign-in) -------------------------------------
+# Credential Manager finds its Play services provider by reflection.
+-if class androidx.credentials.CredentialManager
+-keep class androidx.credentials.playservices.** {
+  *;
+}

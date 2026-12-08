@@ -60,6 +60,9 @@ object TvHomeChannelsManager {
                     )
                 }
                 syncChannel(context, "continue_watching", context.getString(R.string.home_continue_watching), cwItems, isDefault = true)
+            } else {
+                // Another profile's titles, or a profile with a PIN: show nothing rather than them.
+                clearChannelPrograms(context, "continue_watching")
             }
             if (trendingMovies.isNotEmpty()) {
                 syncChannel(context, "trending_movies", context.getString(R.string.home_trending_movies), trendingMovies.take(12), isDefault = true)
@@ -68,6 +71,12 @@ object TvHomeChannelsManager {
                 syncChannel(context, "trending_tv", context.getString(R.string.home_trending_tv), trendingTv.take(12), isDefault = true)
             }
         }.onFailure { AppLog.w("Could not update the Android TV home-screen channels", it) }
+    }
+
+    private fun clearChannelPrograms(context: Context, key: String) {
+        val channelId = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE).getLong(key, -1L)
+        if (channelId == -1L) return
+        context.contentResolver.delete(TvContractCompat.buildPreviewProgramsUriForChannel(channelId), null, null)
     }
 
     private fun isBrowsable(context: Context, channelId: Long): Boolean =

@@ -9,8 +9,11 @@ import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.network.NetworkModule
 import com.pokerlanka.mixflix.core.util.AppLog
 import com.pokerlanka.mixflix.core.util.ErrorMessages
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import okhttp3.Request
 import okhttp3.Response
@@ -47,6 +50,10 @@ class PhoneRemoteClient(private val context: Context) {
 
     private val _tvNowPlaying = MutableStateFlow<String?>(null)
     val tvNowPlaying: StateFlow<String?> = _tvNowPlaying.asStateFlow()
+
+    /** The TV's answer after [sendGoogleSignIn]. */
+    private val _signInResults = MutableSharedFlow<RemoteSignInResult>(extraBufferCapacity = 4)
+    val signInResults: SharedFlow<RemoteSignInResult> = _signInResults.asSharedFlow()
 
     fun startDiscovery() {
         stopDiscovery()
@@ -134,6 +141,9 @@ class PhoneRemoteClient(private val context: Context) {
                     "STATUS" -> {
                         _tvNowPlaying.value = resp.playingTitle
                     }
+                    "SIGN_IN_RESULT" -> {
+                        _signInResults.tryEmit(RemoteSignInResult(resp.success, resp.message.orEmpty()))
+                    }
                 }
             }
 
@@ -163,9 +173,19 @@ class PhoneRemoteClient(private val context: Context) {
             source = req.source.name,
             positionMs = req.positionMs,
             streamUrl = req.streamUrl,
-            streamHeadersJson = if (req.streamHeaders.isNotEmpty()) gson.toJson(req.streamHeaders) else null
+            streamHeadersJson = if (req.streamHeaders.isNotEmpty()) gson.toJson(req.streamHeaders) else null,
+            profileId = req.profileId
         )
         return ws.send(gson.toJson(cmd))
+    }
+
+    /**
+     * Sends a Google ID token to the paired TV, which signs in with it to sync. The token goes
+     * over the home Wi-Fi to the TV the viewer paired with its PIN, and expires within an hour.
+     */
+    fun sendGoogleSignIn(idToken: String): Boolean {
+        val ws = webSocket ?: return false
+        return ws.send(gson.toJson(RemoteCommand(action = "GOOGLE_SIGN_IN", idToken = idToken)))
     }
 
     fun sendControl(controlType: String): Boolean {

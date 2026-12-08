@@ -28,6 +28,10 @@ import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.LightMode
 import androidx.compose.material.icons.filled.NewReleases
 import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.ManageAccounts
+import androidx.compose.material.icons.filled.SwitchAccount
+import com.pokerlanka.mixflix.ui.components.GuestAvatar
+import com.pokerlanka.mixflix.ui.components.ProfileAvatar
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -144,8 +148,17 @@ import com.pokerlanka.mixflix.ui.theme.TextPrimary
 import com.pokerlanka.mixflix.ui.theme.TextSecondary
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
 
+/** The person using the app, shown at the top of Settings. */
+data class AccountHeader(
+    /** Null for Guest. */
+    val profileName: String?,
+    val avatar: Int,
+    val syncSummary: String
+)
+
 private enum class SettingsSection {
     MAIN,
+    ACCOUNT,
     STREAM_SOURCE,
     PLAYER,
     CONNECT_DEVICE,
@@ -159,6 +172,9 @@ private enum class SettingsSection {
 fun SettingsScreen(
     settings: UserSettings,
     isTv: Boolean,
+    accountHeader: AccountHeader,
+    onSwitchProfile: () -> Unit,
+    accountScreen: @Composable (onBack: () -> Unit) -> Unit,
     tvPairingPin: String?,
     tvName: String?,
     tvIpAddress: String?,
@@ -202,6 +218,8 @@ fun SettingsScreen(
         SettingsSection.MAIN -> SettingsMainMenu(
             settings = settings,
             isTv = isTv,
+            accountHeader = accountHeader,
+            onSwitchProfile = onSwitchProfile,
             pairedTvName = pairedTvName,
             tvConnectedClients = tvConnectedClients,
             cacheSizeBytes = cacheSizeBytes,
@@ -210,6 +228,7 @@ fun SettingsScreen(
             onShowTvRows = onShowTvRows,
             onNavigate = { activeSection = it }
         )
+        SettingsSection.ACCOUNT -> accountScreen { activeSection = SettingsSection.MAIN }
         SettingsSection.STREAM_SOURCE -> StreamSourceSettingsSubScreen(
             settings = settings,
             onBack = { activeSection = SettingsSection.MAIN },
@@ -270,6 +289,8 @@ fun SettingsScreen(
 private fun SettingsMainMenu(
     settings: UserSettings,
     isTv: Boolean,
+    accountHeader: AccountHeader,
+    onSwitchProfile: () -> Unit,
     pairedTvName: String?,
     tvConnectedClients: Int,
     cacheSizeBytes: Long,
@@ -305,6 +326,30 @@ private fun SettingsMainMenu(
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(bottom = 4.dp)
+            )
+        }
+
+        item {
+            Material3SettingsGroup(
+                title = stringResource(R.string.settings_group_account),
+                items = listOf(
+                    Material3SettingsItem(
+                        icon = Icons.Default.SwitchAccount,
+                        title = accountHeader.profileName ?: stringResource(R.string.profiles_guest),
+                        description = stringResource(R.string.settings_switch_profile),
+                        trailingContent = {
+                            val name = accountHeader.profileName
+                            if (name == null) GuestAvatar(32.dp) else ProfileAvatar(name, accountHeader.avatar, 32.dp)
+                        },
+                        onClick = onSwitchProfile
+                    ),
+                    Material3SettingsItem(
+                        icon = Icons.Default.ManageAccounts,
+                        title = stringResource(R.string.account_title),
+                        description = accountHeader.syncSummary,
+                        onClick = { onNavigate(SettingsSection.ACCOUNT) }
+                    )
+                )
             )
         }
 
@@ -413,7 +458,7 @@ private fun SettingsMainMenu(
 }
 
 @Composable
-private fun SubScreenScaffold(
+internal fun SubScreenScaffold(
     title: String,
     onBack: () -> Unit,
     content: @Composable () -> Unit

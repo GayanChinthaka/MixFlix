@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Shared -->
+    <string name="account_cancel">Cancel</string>
+    <string name="account_save">Save</string>
+    <string name="account_ok">OK</string>
+    <string name="account_error_generic">Something went wrong. Try again.</string>
+    <string name="account_too_many_tries">Too many wrong tries. Wait %1$d seconds.</string>
+
+    <!-- Who's watching -->
+    <string name="profiles_who_is_watching">Who\'s watching?</string>
+    <string name="profiles_manage_title">Manage profiles</string>
+    <string name="profiles_manage_hint">Choose a profile to change it</string>
+    <string name="profiles_manage">Manage profiles</string>
+    <string name="profiles_done">Done</string>
+    <string name="profiles_add">Add profile</string>
+    <string name="profiles_guest">Guest</string>
+    <string name="profiles_locked">PIN</string>
+    <string name="profiles_none_yet">Add a profile for each person at home. Each profile has its own watchlist and Continue Watching, and can have a PIN.</string>
+
+    <!-- Profile editor -->
+    <string name="profile_editor_add_title">Add profile</string>
+    <string name="profile_editor_edit_title">Edit profile</string>
+    <string name="profile_editor_name">Name</string>
+    <string name="profile_editor_colour">Colour</string>
+    <string name="profile_editor_lock">Profile lock</string>
+    <string name="profile_editor_lock_on">A 4-digit PIN is needed to open this profile.</string>
+    <string name="profile_editor_lock_off">No PIN. Anyone can open this profile.</string>
+    <string name="profile_editor_lock_needs_account_pin">Set an account PIN too (Settings › Account &amp; sync). Without it, anyone can change or remove this PIN in Manage profiles.</string>
+    <string name="profile_editor_set_pin">Set PIN</string>
+    <string name="profile_editor_change_pin">Change PIN</string>
+    <string name="profile_editor_remove_pin">Remove PIN</string>
+    <string name="profile_editor_delete">Delete profile</string>
+    <string name="profile_delete_title">Delete %1$s?</string>
+    <string name="profile_delete_message">Its watchlist, Watched list and Continue Watching are deleted too, on every synced device. This can\'t be undone.</string>
+    <string name="profile_delete_confirm">Delete</string>
+
+    <!-- Profile PIN -->
+    <string name="pin_enter_title">Enter the PIN for %1$s</string>
+    <string name="pin_new_title">Choose a 4-digit PIN</string>
+    <string name="pin_confirm_title">Enter the PIN again</string>
+    <string name="pin_new_subtitle">This PIN opens the profile.</string>
+    <string name="pin_mismatch">The PINs don\'t match. Choose a PIN again.</string>
+    <string name="pin_wrong">Wrong PIN. Try again.</string>
+    <string name="pin_delete">Delete</string>
+    <string name="pin_forgot">Forgot PIN?</string>
+    <string name="pin_forgot_message">Enter the account PIN to open %1$s. You can then change its PIN in Settings › Account &amp; sync.</string>
+    <string name="pin_forgot_opened">Profile opened. Change its PIN in Settings › Account &amp; sync.</string>
+    <string name="pin_forgot_no_account_pin">Change the PIN in Manage profiles.</string>
+
+    <!-- Account PIN -->
+    <string name="account_pin_enter_title">Enter the account PIN</string>
+    <string name="account_pin_enter">Enter account PIN</string>
+    <string name="account_pin_wrong">Wrong account PIN. Try again.</string>
+    <string name="account_pin_required_message">The account PIN is needed to add or change profiles.</string>
+    <string name="account_pin_new_title">Choose a 4-digit account PIN</string>
+    <string name="account_pin_new_subtitle">It protects the account and profiles, and opens a profile when its PIN is forgotten.</string>
+    <string name="account_pin_set">Set account PIN</string>
+    <string name="account_pin_set_desc">Stops others changing the account and profiles, and opens a profile when its PIN is forgotten</string>
+    <string name="account_pin_change">Change account PIN</string>
+    <string name="account_pin_change_desc">An account PIN is set</string>
+    <string name="account_pin_remove">Remove account PIN</string>
+    <string name="account_pin_remove_desc">Anyone can then change the account and profiles</string>
+    <string name="account_pin_remove_title">Remove the account PIN?</string>
+    <string name="account_pin_remove_message">Anyone using MixFlix can then change the account, the profiles and their PINs.</string>
+    <string name="account_pin_saved">Account PIN saved.</string>
+    <string name="account_pin_set_short">Set PIN</string>
+    <string name="account_pin_remove_short">Remove</string>
+    <string name="account_pin_forgot">Forgot account PIN?</string>
+    <string name="account_pin_forgot_no_google">This account isn\'t connected to Google, so the account PIN can\'t be reset. To start again, clear MixFlix\'s storage in Android settings. This deletes all profiles and lists on this device.</string>
+    <string name="account_pin_forgot_wrong_account">Sign in with %1$s, the Google account this device syncs with.</string>
+
+    <!-- Settings › Account & sync -->
+    <string name="settings_group_account">Account</string>
+    <string name="settings_switch_profile">Switch profile</string>
+    <string name="account_title">Account &amp; sync</string>
+    <string name="account_default_name">My home</string>
+    <string name="account_create_title">Create an account</string>
+    <string name="account_create_message">An account lets you protect profiles with an account PIN, and sync with a Google account. You can use MixFlix without one.</string>
+    <string name="account_name_hint">For example, Gayan\'s home</string>
+    <string name="account_create_pin_off">Account PIN (optional)</string>
+    <string name="account_create_pin_on">Account PIN chosen</string>
+    <string name="account_create">Create account</string>
+    <string name="account_create_google">Continue with Google</string>
+    <string name="account_created">Account created.</string>
+    <string name="account_locked_title">This account has an account PIN</string>
+    <string name="account_locked_message">Enter the account PIN to change the account, profiles and sync.</string>
+    <string name="account_group_account">Account</string>
+    <string name="account_name">Account name</string>
+    <string name="account_rename_title">Change account name</string>
+    <string name="account_group_profiles">Profiles (%1$d of %2$d)</string>
+    <string name="account_profile_pin_on">PIN on</string>
+    <string name="account_profile_pin_off">No PIN</string>
+    <string name="account_profile_in_use">In use now</string>
+
+    <!-- Sync -->
+    <string name="account_group_sync">Google account &amp; sync</string>
+    <string name="sync_what_is_synced">Synced: Guest and every profile (watchlist, Watched list, Continue Watching), profile PINs, the account name and account PIN. Not synced: the theme, player settings and paired devices.</string>
+    <string name="sync_not_available">Sync not available</string>
+    <string name="sync_not_available_desc">This version of MixFlix has no Google sign-in set up.</string>
+    <string name="sync_connect">Connect Google account</string>
+    <string name="sync_connect_desc">Keep profiles, lists and Continue Watching the same on your phone and TV</string>
+    <string name="sync_connecting">Connecting…</string>
+    <string name="sync_connecting_desc">Bringing your profiles and lists together</string>
+    <string name="sync_connected_new">Connected. This device\'s lists and profiles are now in your Google account.</string>
+    <string name="sync_connected_existing">Connected. Lists and profiles from your other devices are now here.</string>
+    <string name="sync_on">Synced with %1$s</string>
+    <string name="sync_last_synced">Last synced %1$s</string>
+    <string name="sync_waiting">Waiting for the first sync</string>
+    <string name="sync_now">Sync now</string>
+    <string name="sync_now_desc">Send changes and check for new ones</string>
+    <string name="sync_now_done">Everything is synced.</string>
+    <string name="sync_now_offline">Changes are saved on this device and sync when you\'re back online.</string>
+    <string name="sync_sign_in_tv">Sign in %1$s</string>
+    <string name="sync_sign_in_tv_desc">Use this Google account on the paired TV, so it syncs too</string>
+    <string name="sync_tv_sign_in_sent">Sent to the TV. Wait a few seconds.</string>
+    <string name="sync_tv_phone_title">Sign in with your phone</string>
+    <string name="sync_tv_phone_desc">Easier than typing on the TV</string>
+    <string name="sync_tv_phone_help">1. Pair your phone with this TV (Settings › Connect Device).\n2. On the phone, connect a Google account in Settings › Account &amp; sync.\n3. On the phone, choose \"Sign in\" with this TV\'s name.</string>
+    <string name="sync_disconnect">Disconnect Google account</string>
+    <string name="sync_disconnect_desc">Stop syncing on this device. Everything here stays.</string>
+    <string name="sync_disconnect_title">Stop syncing?</string>
+    <string name="sync_disconnect_message">This device stops syncing. Its profiles and lists stay here, and your other devices keep syncing.</string>
+    <string name="sync_sign_in_again">Sign in again</string>
+    <string name="sync_sign_in_again_desc">Sync stopped. Sign in to %1$s again to continue.</string>
+    <string name="sync_summary_unavailable">Profiles • Sync not available</string>
+    <string name="sync_summary_off">Profiles • Not synced</string>
+    <string name="sync_summary_sign_in_again">Sync stopped • Sign in again</string>
+    <string name="sync_signed_in_by_phone">Your phone signed this TV in to %1$s. Your lists now sync.</string>
+
+    <!-- Sync errors -->
+    <string name="sync_error_not_configured">Google sign-in is not set up in this version of MixFlix.</string>
+    <string name="sync_error_offline">No internet connection. Connect to the internet and try again.</string>
+    <string name="sync_error_sign_in">Could not sign in to Google. Try again.</string>
+    <string name="sync_error_cloud">Could not reach your synced data. Try again later.</string>
+    <string name="sync_error_device_unsupported">This device can\'t show Google sign-in. Use \"Sign in with your phone\" instead.</string>
+    <string name="sync_error_choose_same_account">Choose the Google account this phone syncs with.</string>
+    <string name="sync_error_no_google_account">There is no Google account on this device. Add one in Android settings and try again.</string>
+
+    <!-- Signing a TV in from a phone -->
+    <string name="remote_sign_in_already">This TV already syncs with %1$s.</string>
+    <string name="remote_sign_in_other_account">This TV syncs with %1$s. Disconnect it on the TV first.</string>
+    <string name="remote_sign_in_done">%1$s now syncs with %2$s.</string>
+</resources>

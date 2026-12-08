@@ -11,7 +11,7 @@ data class DiscoveredTv(
 )
 
 data class RemoteCommand(
-    val action: String, // PAIR, PLAY_MEDIA, CONTROL
+    val action: String, // PAIR, PLAY_MEDIA, CONTROL, GOOGLE_SIGN_IN
     val pin: String? = null,
     val deviceName: String? = null,
     val mediaId: Int? = null,
@@ -24,14 +24,20 @@ data class RemoteCommand(
     val streamUrl: String? = null,
     val streamHeadersJson: String? = null,
     val controlType: String? = null, // TOGGLE_PLAY, SEEK_FORWARD, SEEK_BACKWARD, STOP
+    /** The phone's profile (or Guest), so the TV saves progress to it when the TV has it too (sync). */
+    val profileId: String? = null,
+    /** GOOGLE_SIGN_IN: a Google ID token the TV signs in to sync with. */
+    val idToken: String? = null,
 )
 
 data class RemoteResponse(
-    val type: String, // PAIR_OK, PAIR_FAIL, STATUS
+    val type: String, // PAIR_OK, PAIR_FAIL, STATUS, SIGN_IN_RESULT
     val message: String? = null,
     val tvName: String? = null,
     val playingTitle: String? = null,
-    val isPlaying: Boolean = false
+    val isPlaying: Boolean = false,
+    /** SIGN_IN_RESULT: whether the TV is now syncing. */
+    val success: Boolean = false
 )
 
 data class PlayOnTvRequest(
@@ -43,5 +49,9 @@ data class PlayOnTvRequest(
     val source: SourceProvider,
     val positionMs: Long = 0L,
     val streamUrl: String? = null,
-    val streamHeaders: Map<String, String> = emptyMap()
+    val streamHeaders: Map<String, String> = emptyMap(),
+    val profileId: String? = null
 )
+
+/** What a TV answered when a phone asked it to sign in to Google. */
+data class RemoteSignInResult(val success: Boolean, val message: String)

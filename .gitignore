@@ -12,3 +12,5 @@
 *.keystore
 app/keystore/
 release-apks/
+# Firebase config: added by hand, or by CI from a secret
+app/google-services.json

@@ -7,6 +7,13 @@ plugins {
     alias(libs.plugins.ksp)
 }
 
+// Google sign-in and sync need app/google-services.json from the Firebase console. Without
+// it the app still builds and runs, and the Google account option says it is not set up.
+val hasGoogleServices = file("google-services.json").exists()
+if (hasGoogleServices) {
+    apply(plugin = libs.plugins.google.services.get().pluginId)
+}
+
 val localProperties = Properties().apply {
     val file = rootProject.file("local.properties")
     if (file.exists()) {
@@ -33,6 +40,7 @@ android {
     val tmdbApiKey = localProperties.getProperty("TMDB_API_KEY") ?: System.getenv("TMDB_API_KEY") ?: ""
     defaultConfig {
         buildConfigField("String", "TMDB_API_KEY", "\"$tmdbApiKey\"")
+        buildConfigField("boolean", "GOOGLE_SERVICES_CONFIGURED", hasGoogleServices.toString())
     }
 
     val releaseKeystoreFile = file("keystore/release.keystore")
@@ -95,6 +103,11 @@ android {
     }
 }
 
+// Room writes each database version's schema here; migrations are checked against them.
+ksp {
+    arg("room.schemaLocation", "$projectDir/schemas")
+}
+
 // A release build without the TMDB key would show "service not available" everywhere.
 tasks.matching { it.name == "preReleaseBuild" }.configureEach {
     doFirst {
@@ -152,6 +165,15 @@ dependencies {
     implementation(libs.play.services.code.scanner)
     implementation(libs.androidx.tvprovider)
     implementation(libs.androidx.webkit)
+
+    // Google account sign-in (Credential Manager) and sync (Firebase Auth + Firestore)
+    implementation(platform(libs.firebase.bom))
+    implementation(libs.firebase.auth)
+    implementation(libs.firebase.firestore)
+    implementation(libs.androidx.credentials)
+    implementation(libs.androidx.credentials.play.services)
+    implementation(libs.googleid)
+    implementation(libs.kotlinx.coroutines.play.services)
 
     testImplementation(libs.junit)
 }

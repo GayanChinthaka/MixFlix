@@ -112,7 +112,7 @@
     <string name="settings_clear_cache">Clear Cache</string>
     <string name="settings_watch_history">Watch History</string>
     <string name="settings_watch_history_cleared">Watch history cleared.</string>
-    <string name="settings_watch_history_desc">Remove all Continue Watching progress from this device.</string>
+    <string name="settings_watch_history_desc">Remove all Continue Watching progress for this profile.</string>
     <string name="settings_clear_watch_history">Clear Watch History</string>
 
     <!-- Settings: updater -->
