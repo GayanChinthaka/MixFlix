@@ -820,7 +820,17 @@ private fun MoviepireRoot(
                                 selected = currentTab == tab,
                                 onClick = { currentTab = tab },
                                 icon = { Icon(tab.icon, contentDescription = stringResource(tab.labelRes)) },
-                                label = { Text(stringResource(tab.labelRes)) },
+                                // Five tabs: on a narrow phone or with large text, "Downloads"
+                                // would break onto two lines.
+                                label = {
+                                    Text(
+                                        stringResource(tab.labelRes),
+                                        maxLines = 1,
+                                        softWrap = false,
+                                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                        fontSize = androidx.compose.ui.unit.TextUnit(11f, androidx.compose.ui.unit.TextUnitType.Sp)
+                                    )
+                                },
                                 colors = NavigationBarItemDefaults.colors(
                                     selectedIconColor = MoviepireRed,
                                     selectedTextColor = TextPrimary,
