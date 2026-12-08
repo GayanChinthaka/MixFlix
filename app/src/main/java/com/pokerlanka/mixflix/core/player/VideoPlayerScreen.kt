@@ -56,6 +56,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.Download
 import androidx.compose.material.icons.filled.ClosedCaption
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.Forward10
@@ -224,6 +225,8 @@ fun VideoPlayerScreen(
     onServerFailed: (serverIndex: Int) -> Unit = {},
     onSwitchServer: (index: Int, resumePositionMs: Long) -> Unit,
     onCastToTv: (Long) -> Unit = {},
+    /** Downloads the playing video with its subtitles; null hides the button (TV, or not online). */
+    onDownload: ((StreamResult, List<SubtitleTrack>) -> Unit)? = null,
     onProgressUpdate: (positionMs: Long, durationMs: Long) -> Unit,
     onNextEpisode: () -> Unit,
     onRetry: () -> Unit,
@@ -1211,6 +1214,20 @@ fun VideoPlayerScreen(
                             }
                         }
                         if (streamResult != null) {
+                            if (onDownload != null && streamSource == StreamSource.ONLINE) {
+                                FocusablePlayerIcon(
+                                    onClick = {
+                                        onDownload(
+                                            streamResult,
+                                            (attachedSubtitles + onlineSubtitles + streamResult.subtitles).distinctBy { it.url }
+                                        )
+                                    },
+                                    shape = CircleShape,
+                                    modifier = Modifier.size(44.dp)
+                                ) {
+                                    Icon(Icons.Default.Download, contentDescription = stringResource(R.string.download_player_action), tint = Color.White)
+                                }
+                            }
                             if (hasPairedTv) {
                                 FocusablePlayerIcon(
                                     onClick = { onCastToTv(exoPlayer.currentPosition) },

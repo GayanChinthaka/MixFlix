@@ -1,5 +1,12 @@
 package com.pokerlanka.mixflix
 
+import com.pokerlanka.mixflix.core.download.DownloadKeys
+import com.pokerlanka.mixflix.core.download.DownloadStatus
+import com.pokerlanka.mixflix.ui.components.DownloadPrepareHost
+import com.pokerlanka.mixflix.ui.screens.DownloadsScreen
+import com.pokerlanka.mixflix.ui.viewmodel.DownloadTarget
+import com.pokerlanka.mixflix.ui.viewmodel.DownloadsViewModel
+import androidx.compose.material.icons.filled.Download
 import android.app.PictureInPictureParams
 import androidx.lifecycle.lifecycleScope
 import com.pokerlanka.mixflix.core.tv.TvHomeChannelsManager
@@ -91,12 +98,22 @@ private enum class AppTab(@StringRes val labelRes: Int, val icon: ImageVector) {
     HOME(R.string.tab_home, Icons.Default.Home),
     SEARCH(R.string.tab_search, Icons.Default.Search),
     WATCHLIST(R.string.tab_my_list, Icons.Default.Bookmark),
-    SETTINGS(R.string.tab_settings, Icons.Default.Settings)
+    DOWNLOADS(R.string.tab_downloads, Icons.Default.Download),
+    SETTINGS(R.string.tab_settings, Icons.Default.Settings);
+
+    companion object {
+        /** Downloads are phone-only for now: a TV has little storage. */
+        fun forDevice(isTv: Boolean): List<AppTab> = if (isTv) entries.filter { it != DOWNLOADS } else entries
+    }
 }
 
 class MainActivity : ComponentActivity() {
 
     private val viewModel: MainViewModel by viewModels()
+    private val downloadsViewModel: DownloadsViewModel by viewModels()
+
+    /** A download notification was tapped: show the Downloads tab. Cleared once shown. */
+    private val openDownloadsState = mutableStateOf(false)
     private val isInPipModeState = mutableStateOf(false)
 
     /** A title to open, from an Android TV home-screen channel. Cleared once shown. */
@@ -141,7 +158,10 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        if (savedInstanceState == null) deepLinkState.value = intent.toDeepLink()
+        if (savedInstanceState == null) {
+            deepLinkState.value = intent.toDeepLink()
+            openDownloadsState.value = intent.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false)
+        }
         setContent {
             val settings by viewModel.settings.collectAsState()
             val systemDark = isSystemInDarkTheme()
@@ -163,9 +183,12 @@ class MainActivity : ComponentActivity() {
             MoviepireTheme(darkTheme = darkTheme) {
                 MoviepireRoot(
                     viewModel = viewModel,
+                    downloadsViewModel = downloadsViewModel,
                     isInPipMode = isInPipModeState.value,
                     deepLink = deepLinkState.value,
-                    onDeepLinkHandled = { deepLinkState.value = null }
+                    onDeepLinkHandled = { deepLinkState.value = null },
+                    openDownloads = openDownloadsState.value,
+                    onOpenDownloadsHandled = { openDownloadsState.value = false }
                 )
             }
         }
@@ -186,6 +209,7 @@ class MainActivity : ComponentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         intent.toDeepLink()?.let { deepLinkState.value = it }
+        if (intent.getBooleanExtra(EXTRA_OPEN_DOWNLOADS, false)) openDownloadsState.value = true
     }
 
     private fun Intent?.toDeepLink(): Pair<Int, MediaType>? {
@@ -230,9 +254,12 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun MoviepireRoot(
     viewModel: MainViewModel,
+    downloadsViewModel: DownloadsViewModel,
     isInPipMode: Boolean,
     deepLink: Pair<Int, MediaType>?,
-    onDeepLinkHandled: () -> Unit
+    onDeepLinkHandled: () -> Unit,
+    openDownloads: Boolean,
+    onOpenDownloadsHandled: () -> Unit
 ) {
     val isTv = viewModel.isTvDevice
     // Saved across process death, so the app reopens where the viewer left it.
@@ -247,6 +274,13 @@ private fun MoviepireRoot(
         viewModel.loadDetails(link.first, link.second)
         onDeepLinkHandled()
     }
+
+    val downloads by downloadsViewModel.downloads.collectAsState()
+    val downloadsByKey by downloadsViewModel.byKey.collectAsState()
+    val downloadUsedBytes by downloadsViewModel.usedBytes.collectAsState()
+    val downloadFreeBytes by downloadsViewModel.freeBytes.collectAsState()
+    val downloadWifiOnly by downloadsViewModel.wifiOnly.collectAsState()
+    val prepareState by downloadsViewModel.prepare.collectAsState()
 
     val homeState by viewModel.homeState.collectAsState()
     val serverList by viewModel.serverList.collectAsState()
@@ -292,6 +326,55 @@ private fun MoviepireRoot(
     androidx.compose.runtime.LaunchedEffect(Unit) {
         viewModel.tvSignInResults.collect { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
     }
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        downloadsViewModel.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+    }
+
+    // Without internet the catalogue cannot load: a phone opens on its downloads instead.
+    var isOffline by remember { mutableStateOf(false) }
+    var checkedOfflineStart by rememberSaveable { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(currentTab) {
+        isOffline = !hasInternetNetwork(context)
+        if (!checkedOfflineStart) {
+            checkedOfflineStart = true
+            if (!isTv && isOffline && selectedDetail == null && !playerState.active) currentTab = AppTab.DOWNLOADS
+        }
+    }
+    androidx.compose.runtime.LaunchedEffect(openDownloads) {
+        if (!openDownloads) return@LaunchedEffect
+        if (!isTv) {
+            if (viewModel.playerState.value.active) viewModel.closePlayer()
+            selectedDetail = null
+            currentTab = AppTab.DOWNLOADS
+        }
+        onOpenDownloadsHandled()
+    }
+
+    // Android 13+ asks before an app shows notifications; downloads show their progress in one.
+    val notificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.RequestPermission()
+    ) { }
+    val askForNotifications: () -> Unit = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.POST_NOTIFICATIONS) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            notificationPermission.launch(android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+    }
+
+    DownloadPrepareHost(
+        state = prepareState,
+        streamTimeoutSeconds = settings.streamTimeoutSeconds,
+        onStreamFound = { stream, serverId -> downloadsViewModel.onStreamFound(stream, serverId) },
+        onFindFailed = { downloadsViewModel.onFindFailed() },
+        onSelectQuality = { downloadsViewModel.selectQuality(it) },
+        onConfirm = {
+            askForNotifications()
+            downloadsViewModel.confirm()
+        },
+        onDismiss = { downloadsViewModel.dismissPrepare() }
+    )
 
     // Someone else took over: start them on Home, not on the last person's title or tab.
     var lastSession by remember { mutableStateOf<ActiveSession?>(null) }
@@ -374,6 +457,24 @@ private fun MoviepireRoot(
                 ).show()
                 if (sent) viewModel.closePlayer()
             },
+            onDownload = if (isTv) null else { stream, subtitles ->
+                downloadsViewModel.downloadFromPlayer(
+                    target = DownloadTarget(
+                        mediaId = playerState.mediaId,
+                        mediaType = playerState.mediaType,
+                        title = playerState.title,
+                        season = playerState.season,
+                        episode = playerState.episode,
+                        episodeTitle = playerState.subtitle,
+                        posterUrl = playerState.posterUrl,
+                        backdropUrl = playerState.backdropUrl,
+                        totalEpisodesInSeason = playerState.totalEpisodesInSeason
+                    ),
+                    stream = stream,
+                    serverId = playerState.candidateServers.getOrNull(playerState.selectedServerIndex)?.id,
+                    subtitles = subtitles
+                )
+            },
             onProgressUpdate = { pos, dur -> viewModel.saveProgress(pos, dur) },
             onNextEpisode = { viewModel.playNextEpisode() },
             onRetry = { viewModel.retryPlayer() },
@@ -437,6 +538,11 @@ private fun MoviepireRoot(
             },
             onSelectSeason = { seasonNum -> viewModel.selectSeason(detailId, seasonNum) },
             onPlayLocal = { details, season, ep, epLabel, resumePosMs ->
+                // A finished download plays from the phone: at once, and without internet.
+                val download = downloadsByKey[DownloadKeys.of(details.mediaType, details.id, season, ep)]
+                if (download?.statusValue == DownloadStatus.COMPLETED &&
+                    viewModel.playDownload(download, resumePositionMs = resumePosMs?.takeIf { it > 0L })
+                ) return@DetailsScreen
                 viewModel.playOnThisDevice(
                     mediaId = details.id,
                     mediaType = details.mediaType,
@@ -464,6 +570,27 @@ private fun MoviepireRoot(
                     else context.getString(R.string.cast_not_connected),
                     Toast.LENGTH_SHORT
                 ).show()
+            },
+            downloads = downloadsByKey,
+            onDownload = if (isTv) null else { details, season, ep, epLabel ->
+                downloadsViewModel.findAndDownload(
+                    target = DownloadTarget(
+                        mediaId = details.id,
+                        mediaType = details.mediaType,
+                        title = details.title,
+                        season = season,
+                        episode = ep,
+                        episodeTitle = epLabel,
+                        posterUrl = details.posterUrl,
+                        backdropUrl = details.backdropUrl,
+                        totalEpisodesInSeason = detailsState.episodes.size.coerceAtLeast(1)
+                    ),
+                    servers = viewModel.serversFor(details.mediaType, details.id, season, ep)
+                )
+            },
+            onOpenDownloads = {
+                selectedDetail = null
+                currentTab = AppTab.DOWNLOADS
             }
         )
         return
@@ -521,6 +648,34 @@ private fun MoviepireRoot(
                     onMediaClick = openDetails,
                     onRemoveFromWatchlist = { viewModel.removeFromWatchlist(it) },
                     onRemoveFromWatched = { viewModel.removeFromWatched(it) }
+                )
+                AppTab.DOWNLOADS -> DownloadsScreen(
+                    downloads = downloads,
+                    usedBytes = downloadUsedBytes,
+                    freeBytes = downloadFreeBytes,
+                    wifiOnly = downloadWifiOnly,
+                    isOffline = isOffline,
+                    posterFile = { downloadsViewModel.posterFile(it) },
+                    onRefreshStorage = { downloadsViewModel.refreshStorage() },
+                    onSetWifiOnly = { downloadsViewModel.setWifiOnly(it) },
+                    onPlay = { item ->
+                        if (!viewModel.playDownload(item)) {
+                            Toast.makeText(context, R.string.player_error_download, Toast.LENGTH_LONG).show()
+                        }
+                    },
+                    onPause = { downloadsViewModel.pause(it.key) },
+                    onResume = {
+                        askForNotifications()
+                        downloadsViewModel.resume(it.key)
+                    },
+                    onFindAgain = { item ->
+                        downloadsViewModel.findAgain(
+                            item,
+                            viewModel.serversFor(item.mediaTypeValue, item.mediaId, item.season, item.episode)
+                        )
+                    },
+                    onDelete = { downloadsViewModel.delete(it.key) },
+                    onDeleteAll = { downloadsViewModel.deleteAll() }
                 )
                 AppTab.SETTINGS -> SettingsScreen(
                     settings = settings,
@@ -616,7 +771,7 @@ private fun MoviepireRoot(
                     verticalArrangement = Arrangement.spacedBy(16.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    AppTab.entries.forEach { tab ->
+                    AppTab.forDevice(isTv).forEach { tab ->
                         val selected = currentTab == tab
                         var isFocused by remember { mutableStateOf(false) }
                         val circleColor = when {
@@ -660,7 +815,7 @@ private fun MoviepireRoot(
                         )
                     }
                     NavigationBar(containerColor = AppSurface) {
-                        AppTab.entries.forEach { tab ->
+                        AppTab.forDevice(isTv).forEach { tab ->
                             NavigationBarItem(
                                 selected = currentTab == tab,
                                 onClick = { currentTab = tab },
@@ -710,4 +865,11 @@ private fun TvProfileButton(
     ) {
         if (name == null) GuestAvatar(36.dp) else ProfileAvatar(name, avatar, 36.dp)
     }
+}
+
+/** True when Android has a network that says it reaches the internet. Quick: asks no server. */
+private fun hasInternetNetwork(context: android.content.Context): Boolean {
+    val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return true
+    val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
+    return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
 }

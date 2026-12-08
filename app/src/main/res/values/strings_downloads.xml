@@ -1,6 +1,7 @@
 <resources>
     <!-- Downloads -->
     <string name="tab_downloads">Downloads</string>
+    <string name="action_ok">OK</string>
 
     <!-- Notifications -->
     <string name="download_channel_progress">Download progress</string>

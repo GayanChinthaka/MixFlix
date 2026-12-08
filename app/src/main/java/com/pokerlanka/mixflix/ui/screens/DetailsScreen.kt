@@ -88,6 +88,12 @@ import com.pokerlanka.mixflix.core.model.MediaType
 import com.pokerlanka.mixflix.core.model.languageName
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
 import com.pokerlanka.mixflix.ui.viewmodel.DetailsUiState
+import com.pokerlanka.mixflix.core.download.DownloadEntity
+import com.pokerlanka.mixflix.core.download.DownloadKeys
+import com.pokerlanka.mixflix.core.download.DownloadStatus
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadDone
+import androidx.compose.material.icons.filled.ErrorOutline
 
 @Composable
 fun DetailsScreen(
@@ -103,7 +109,12 @@ fun DetailsScreen(
     onToggleWatched: (MediaDetails) -> Unit,
     onSelectSeason: (Int) -> Unit,
     onPlayLocal: (MediaDetails, Int, Int, String?, Long?) -> Unit,
-    onPlayOnTv: (MediaDetails, Int, Int) -> Unit
+    onPlayOnTv: (MediaDetails, Int, Int) -> Unit,
+    /** Downloads on this phone, by key. */
+    downloads: Map<String, DownloadEntity> = emptyMap(),
+    /** Starts a download of (title, season, episode, episode label); null where downloads are off (TV). */
+    onDownload: ((MediaDetails, Int, Int, String?) -> Unit)? = null,
+    onOpenDownloads: () -> Unit = {}
 ) {
     when {
         state.isLoading -> {
@@ -303,6 +314,14 @@ fun DetailsScreen(
                                 }
                             }
 
+                            if (onDownload != null && details.mediaType == MediaType.MOVIE && !isUpcoming) {
+                                MovieDownloadButton(
+                                    download = downloads[DownloadKeys.of(MediaType.MOVIE, details.id)],
+                                    onDownload = { onDownload(details, 1, 1, null) },
+                                    onOpenDownloads = onOpenDownloads
+                                )
+                            }
+
                             // Watch on the paired TV.
                             if (!pairedTvName.isNullOrBlank()) {
                                 Button(
@@ -382,15 +401,19 @@ fun DetailsScreen(
                     }
 
                     items(state.episodes, key = { it.id }) { ep ->
+                        val epLabel = "S${ep.seasonNumber} • E${ep.episodeNumber} ${ep.name}"
                         EpisodeRow(
                             episode = ep,
                             hasPairedTv = !pairedTvName.isNullOrBlank(),
+                            download = downloads[DownloadKeys.of(MediaType.TV, details.id, ep.seasonNumber, ep.episodeNumber)],
+                            onDownload = onDownload?.let { start -> { start(details, ep.seasonNumber, ep.episodeNumber, epLabel) } },
+                            onOpenDownloads = onOpenDownloads,
                             onPlayLocal = {
                                 onPlayLocal(
                                     details,
                                     ep.seasonNumber,
                                     ep.episodeNumber,
-                                    "S${ep.seasonNumber} • E${ep.episodeNumber} ${ep.name}",
+                                    epLabel,
                                     null
                                 )
                             },
@@ -494,6 +517,9 @@ private fun WatchedTag() {
 private fun EpisodeRow(
     episode: Episode,
     hasPairedTv: Boolean,
+    download: DownloadEntity?,
+    onDownload: (() -> Unit)?,
+    onOpenDownloads: () -> Unit,
     onPlayLocal: () -> Unit,
     onPlayOnTv: () -> Unit
 ) {
@@ -538,11 +564,72 @@ private fun EpisodeRow(
                     overflow = TextOverflow.Ellipsis
                 )
             }
+            if (onDownload != null) {
+                EpisodeDownloadButton(
+                    download = download,
+                    episodeNumber = episode.episodeNumber,
+                    onDownload = onDownload,
+                    onOpenDownloads = onOpenDownloads
+                )
+            }
             if (hasPairedTv) {
                 IconButton(onClick = onPlayOnTv) {
                     Icon(Icons.Default.Cast, contentDescription = stringResource(R.string.details_play_on_tv), tint = AppInfo)
                 }
             }
+        }
+    }
+}
+
+/** A movie's download button: Download, or how far its download is. Taps on a started one open Downloads. */
+@Composable
+private fun MovieDownloadButton(download: DownloadEntity?, onDownload: () -> Unit, onOpenDownloads: () -> Unit) {
+    val status = download?.statusValue
+    val startsNew = status == null || status == DownloadStatus.FAILED
+    val label = when (status) {
+        null, DownloadStatus.FAILED, DownloadStatus.REMOVING -> stringResource(R.string.details_download)
+        DownloadStatus.QUEUED -> stringResource(R.string.details_download_waiting)
+        DownloadStatus.DOWNLOADING -> stringResource(R.string.details_downloading, ((download.progress ?: 0f) * 100).toInt())
+        DownloadStatus.PAUSED -> stringResource(R.string.details_download_paused)
+        DownloadStatus.NEEDS_STREAM -> stringResource(R.string.details_download_attention)
+        DownloadStatus.COMPLETED -> stringResource(R.string.details_downloaded)
+    }
+    OutlinedButton(
+        onClick = if (startsNew) onDownload else onOpenDownloads,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, if (status == DownloadStatus.COMPLETED) AppSuccess else AppBorder),
+        modifier = Modifier.focusOutline(RoundedCornerShape(10.dp)).fillMaxWidth().height(44.dp)
+    ) {
+        Icon(
+            if (status == DownloadStatus.COMPLETED) Icons.Default.DownloadDone else Icons.Default.Download,
+            contentDescription = null,
+            tint = if (status == DownloadStatus.COMPLETED) AppSuccess else TextPrimary,
+            modifier = Modifier.size(18.dp)
+        )
+        Spacer(Modifier.width(6.dp))
+        Text(label, color = TextPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** An episode's download state as one icon: download, progress, done, or needs attention. */
+@Composable
+private fun EpisodeDownloadButton(download: DownloadEntity?, episodeNumber: Int, onDownload: () -> Unit, onOpenDownloads: () -> Unit) {
+    val status = download?.statusValue
+    val startsNew = status == null || status == DownloadStatus.FAILED || status == DownloadStatus.REMOVING
+    IconButton(onClick = if (startsNew) onDownload else onOpenDownloads) {
+        val description = stringResource(R.string.details_download_episode, episodeNumber)
+        when (status) {
+            DownloadStatus.COMPLETED -> Icon(Icons.Default.DownloadDone, contentDescription = description, tint = AppSuccess)
+            DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED, DownloadStatus.PAUSED -> {
+                val progress = download.progress
+                if (progress != null && status != DownloadStatus.QUEUED) {
+                    CircularProgressIndicator(progress = { progress }, color = MoviepireRed, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
+                } else {
+                    CircularProgressIndicator(color = MoviepireRed, strokeWidth = 2.5.dp, modifier = Modifier.size(22.dp))
+                }
+            }
+            DownloadStatus.NEEDS_STREAM -> Icon(Icons.Default.ErrorOutline, contentDescription = description, tint = MoviepireRed)
+            else -> Icon(Icons.Default.Download, contentDescription = description, tint = TextSecondary)
         }
     }
 }

@@ -48,6 +48,9 @@ import com.pokerlanka.mixflix.core.servers.ServerList
 import com.pokerlanka.mixflix.core.servers.ServerMode
 import com.pokerlanka.mixflix.core.servers.ServerRanker
 import com.pokerlanka.mixflix.core.player.StreamSource
+import com.pokerlanka.mixflix.core.download.DownloadEntity
+import com.pokerlanka.mixflix.core.download.DownloadKeys
+import com.pokerlanka.mixflix.core.download.DownloadRepository
 import com.pokerlanka.mixflix.core.servers.ServerRepository
 import com.pokerlanka.mixflix.core.servers.ServerStats
 import com.pokerlanka.mixflix.core.remote.PlayOnTvRequest
@@ -158,6 +161,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val settingsRepo = AppSettingsRepository(application)
     private val accountRepo = AccountRepository(application)
     private val library = LibraryRepository(application)
+    private val downloadRepo = DownloadRepository.get(application)
     private val sync = SyncManager.get(application)
     private val googleSignIn = GoogleSignInHelper(application)
 
@@ -334,6 +338,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         } else {
+            downloadRepo.onAppStart()
             // TV discovery runs only while the Connect Device screen is open.
             // Auto-reconnect to previously paired TV on app launch
             viewModelScope.launch {
@@ -619,6 +624,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ) {
         subtitleJob?.cancel()
         lastClosedSession = null
+        val playsDownload = preloadedStream != null && source == StreamSource.DOWNLOAD
         viewModelScope.launch {
             val savedPos = resumePositionMs ?: run {
                 val key = "${mediaType.apiPath}_$mediaId"
@@ -629,14 +635,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } else 0L
             }
 
-            val currentSettings = settings.value
-            val candidates = ServerRanker.rank(
-                servers = serverRepo.list.value.servers.filter { it.supports(mediaType) },
-                stats = serverRepo.stats.value,
-                mode = currentSettings.serverMode,
-                manualId = currentSettings.manualServerId
-            ).mapNotNull { it.forTitle(mediaType, mediaId, season, episode) }
-            AppLog.i("Server order (${currentSettings.serverMode}): ${candidates.joinToString { it.name }}")
+            val candidates = serversFor(mediaType, mediaId, season, episode)
+            AppLog.i("Server order (${settings.value.serverMode}): ${candidates.joinToString { it.name }}")
 
             _playerState.value = PlayerSessionState(
                 active = true,
@@ -654,13 +654,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 selectedServerIndex = 0,
                 isLoadingStream = preloadedStream == null,
                 streamResult = preloadedStream,
-                isLoadingSubtitles = true,
+                isLoadingSubtitles = !playsDownload,
                 profileId = profileId,
                 source = if (preloadedStream != null) source else StreamSource.ONLINE,
                 localStream = preloadedStream
             )
 
             tvRemoteServer?.broadcastStatus(title, true)
+            // A download has its subtitles saved with it, and may be watched without internet.
+            if (playsDownload) return@launch
 
             // Fetch online Sinhala & English subtitles while the stream is being found.
             subtitleJob?.cancel()
@@ -677,6 +679,37 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
         }
+    }
+
+    /** The servers to look for a title on, best first, as the player and downloads use them. */
+    fun serversFor(mediaType: MediaType, mediaId: Int, season: Int = 1, episode: Int = 1): List<PlayerServer> {
+        val currentSettings = settings.value
+        return ServerRanker.rank(
+            servers = serverRepo.list.value.servers.filter { it.supports(mediaType) },
+            stats = serverRepo.stats.value,
+            mode = currentSettings.serverMode,
+            manualId = currentSettings.manualServerId
+        ).mapNotNull { it.forTitle(mediaType, mediaId, season, episode) }
+    }
+
+    /** Plays a finished download from its files. False when it is not there any more. */
+    fun playDownload(item: DownloadEntity, resumePositionMs: Long? = null): Boolean {
+        val local = downloadRepo.localStream(item) ?: return false
+        playOnThisDevice(
+            mediaId = item.mediaId,
+            mediaType = item.mediaTypeValue,
+            title = item.title,
+            subtitle = item.episodeTitle,
+            posterUrl = item.posterUrl,
+            backdropUrl = item.backdropUrl,
+            season = item.season,
+            episode = item.episode,
+            totalEpisodesInSeason = item.totalEpisodesInSeason,
+            resumePositionMs = resumePositionMs,
+            preloadedStream = local,
+            source = StreamSource.DOWNLOAD
+        )
+        return true
     }
 
     /**
@@ -759,6 +792,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun playNextEpisode() {
         val p = _playerState.value
         val nextEp = p.episode + 1
+        viewModelScope.launch {
+            val download = downloadRepo.get(DownloadKeys.of(MediaType.TV, p.mediaId, p.season, nextEp))
+            if (download != null && playDownload(download, resumePositionMs = 0L)) return@launch
+            playNextEpisodeOnline(p, nextEp)
+        }
+    }
+
+    private fun playNextEpisodeOnline(p: PlayerSessionState, nextEp: Int) {
         playOnThisDevice(
             mediaId = p.mediaId,
             mediaType = MediaType.TV,
