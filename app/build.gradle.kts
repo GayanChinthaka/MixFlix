@@ -166,6 +166,9 @@ dependencies {
     implementation(libs.androidx.tvprovider)
     implementation(libs.androidx.webkit)
 
+    // Downloads run as background work, also after the app is closed
+    implementation(libs.androidx.work.runtime.ktx)
+
     // Google account sign-in (Credential Manager) and sync (Firebase Auth + Firestore)
     implementation(platform(libs.firebase.bom))
     implementation(libs.firebase.auth)

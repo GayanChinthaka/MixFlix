@@ -200,6 +200,8 @@ class MainActivity : ComponentActivity() {
         private const val REQUEST_SHOW_CHANNEL = 4201
         const val EXTRA_MEDIA_ID = "extra_media_id"
         const val EXTRA_MEDIA_TYPE = "extra_media_type"
+        /** Set by a download notification: open the Downloads tab. */
+        const val EXTRA_OPEN_DOWNLOADS = "extra_open_downloads"
     }
 
     override fun onPictureInPictureModeChanged(

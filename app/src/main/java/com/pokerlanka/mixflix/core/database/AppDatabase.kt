@@ -11,6 +11,8 @@ import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.migration.Migration
+import com.pokerlanka.mixflix.core.download.DownloadDao
+import com.pokerlanka.mixflix.core.download.DownloadEntity
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.pokerlanka.mixflix.core.account.GUEST_PROFILE_ID
 import kotlinx.coroutines.flow.Flow
@@ -233,9 +235,9 @@ interface PairedTvDao {
 @Database(
     entities = [
         WatchlistEntity::class, WatchHistoryEntity::class, PairedTvEntity::class, WatchedEntity::class,
-        AccountEntity::class, ProfileEntity::class
+        AccountEntity::class, ProfileEntity::class, DownloadEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -245,6 +247,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun watchedDao(): WatchedDao
     abstract fun watchHistoryDao(): WatchHistoryDao
     abstract fun pairedTvDao(): PairedTvDao
+    abstract fun downloadDao(): DownloadDao
 
     companion object {
         @Volatile
@@ -356,13 +359,30 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /** Version 5 adds downloads. Nothing else changes. */
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `downloads` (`key` TEXT NOT NULL, `mediaId` INTEGER NOT NULL, " +
+                        "`mediaType` TEXT NOT NULL, `title` TEXT NOT NULL, `season` INTEGER NOT NULL, " +
+                        "`episode` INTEGER NOT NULL, `episodeTitle` TEXT, `posterUrl` TEXT, `backdropUrl` TEXT, " +
+                        "`totalEpisodesInSeason` INTEGER NOT NULL, `rootPath` TEXT NOT NULL, `kind` TEXT NOT NULL, " +
+                        "`sourceUrl` TEXT NOT NULL, `headersJson` TEXT NOT NULL, `serverId` TEXT, " +
+                        "`qualityHeight` INTEGER NOT NULL, `bandwidth` INTEGER NOT NULL, `subtitlesJson` TEXT NOT NULL, " +
+                        "`status` TEXT NOT NULL, `segmentsDone` INTEGER NOT NULL, `segmentsTotal` INTEGER NOT NULL, " +
+                        "`bytesDownloaded` INTEGER NOT NULL, `estimatedBytes` INTEGER NOT NULL, `errorMessage` TEXT, " +
+                        "`createdAt` INTEGER NOT NULL, `completedAt` INTEGER, PRIMARY KEY(`key`))"
+                )
+            }
+        }
+
         fun getInstance(context: Context): AppDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
                     context.applicationContext,
                     AppDatabase::class.java,
                     "moviepire.db"
-                ).addMigrations(MIGRATION_1_2, MIGRATION_2_4, MIGRATION_3_4).build().also { INSTANCE = it }
+                ).addMigrations(MIGRATION_1_2, MIGRATION_2_4, MIGRATION_3_4, MIGRATION_4_5).build().also { INSTANCE = it }
             }
     }
 }

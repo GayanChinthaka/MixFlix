@@ -16,6 +16,8 @@
 -keep class com.pokerlanka.mixflix.core.servers.ServerList$ListDto { *; }
 -keep class com.pokerlanka.mixflix.core.servers.ServerList$ServerDto { *; }
 -keep class com.pokerlanka.mixflix.core.servers.ServerStats { *; }
+# Subtitles saved with a download (JSON in the downloads table):
+-keep class com.pokerlanka.mixflix.core.download.SavedSubtitle { *; }
 # Phone <-> TV remote messages:
 -keep class com.pokerlanka.mixflix.core.remote.RemoteCommand { *; }
 -keep class com.pokerlanka.mixflix.core.remote.RemoteResponse { *; }

@@ -1,0 +1,67 @@
+<resources>
+    <!-- Downloads -->
+    <string name="tab_downloads">Downloads</string>
+
+    <!-- Notifications -->
+    <string name="download_channel_progress">Download progress</string>
+    <string name="download_channel_done">Finished downloads</string>
+    <string name="download_notification_title">Downloading</string>
+    <string name="download_notification_starting">Starting…</string>
+    <string name="download_notification_progress">%1$s · %2$d%%</string>
+    <string name="download_notification_queued">%1$d more waiting</string>
+    <string name="download_done">Downloaded: %1$s. You can watch it without internet.</string>
+    <string name="download_needs_stream">%1$s stopped: its video link expired. Open Downloads and tap Find again.</string>
+    <string name="download_failed">Could not download %1$s. Open Downloads to try again.</string>
+
+    <!-- Downloads screen -->
+    <string name="downloads_title">Downloads</string>
+    <string name="downloads_storage">Using %1$s · %2$s free</string>
+    <string name="downloads_wifi_only">Download on Wi-Fi only</string>
+    <string name="downloads_wifi_only_hint">Videos are large. Turn this off to also use mobile data.</string>
+    <string name="downloads_delete_all">Delete all</string>
+    <string name="downloads_delete_all_confirm">Delete all downloads? Their files are removed from this phone.</string>
+    <string name="downloads_delete_confirm">Delete %1$s from this phone?</string>
+    <string name="downloads_empty">Movies and episodes you download appear here. Open a title and tap Download.</string>
+    <string name="downloads_offline_notice">No internet connection. You can watch your downloads.</string>
+    <string name="downloads_status_queued">Waiting to start</string>
+    <string name="downloads_status_queued_wifi">Waiting for Wi-Fi</string>
+    <string name="downloads_status_downloading">Downloading %1$d%%</string>
+    <string name="downloads_status_downloading_unknown">Downloading · %1$s</string>
+    <string name="downloads_status_paused">Paused · %1$d%%</string>
+    <string name="downloads_status_needs_stream">The video link expired. Tap Find again to go on.</string>
+    <string name="downloads_status_failed">Failed: %1$s</string>
+    <string name="downloads_status_failed_unknown">Failed. Tap Retry.</string>
+    <string name="downloads_status_removing">Deleting…</string>
+    <string name="downloads_quality_original">Original quality</string>
+    <string name="download_action_play">Play</string>
+    <string name="download_action_pause">Pause</string>
+    <string name="download_action_resume">Resume</string>
+    <string name="download_action_retry">Retry</string>
+    <string name="download_action_find_again">Find again</string>
+    <string name="download_action_delete">Delete</string>
+
+    <!-- Details screen -->
+    <string name="details_download">Download</string>
+    <string name="details_downloading">Downloading %1$d%%</string>
+    <string name="details_download_waiting">Download waiting</string>
+    <string name="details_download_paused">Download paused</string>
+    <string name="details_download_attention">Download needs attention</string>
+    <string name="details_downloaded">Downloaded · watch offline</string>
+    <string name="details_download_episode">Download episode %1$d</string>
+
+    <!-- Preparing a download -->
+    <string name="download_prepare_finding">Finding the video on %1$s (%2$d of %3$d)…</string>
+    <string name="download_prepare_checking">Checking the video…</string>
+    <string name="download_prepare_quality_title">Download quality</string>
+    <string name="download_prepare_free_space">%1$s free on this phone</string>
+    <string name="download_prepare_no_space">Not enough space. This needs about %1$s; %2$s is free.</string>
+    <string name="download_prepare_size">about %1$s</string>
+    <string name="download_prepare_size_unknown">size not known</string>
+    <string name="download_prepare_start">Download</string>
+    <string name="download_prepare_not_found">The video was not found on any server. Try again later.</string>
+    <string name="download_prepare_not_downloadable">This video cannot be downloaded: %1$s</string>
+    <string name="download_prepare_check_failed">Could not check the video. Check your internet and try again.</string>
+    <string name="download_prepare_found_again">Found the video again. The download goes on.</string>
+    <string name="download_queued_toast">Added to Downloads</string>
+    <string name="download_player_action">Download</string>
+</resources>
