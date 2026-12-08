@@ -33,6 +33,14 @@ class DownloadWorker(context: Context, params: WorkerParameters) : CoroutineWork
 
     override suspend fun doWork(): Result {
         AppLog.i("Download work started")
+        // Only one download worker runs at a time, so a download still marked as running was
+        // cut off (the app was killed or updated): it goes back in the queue. One deleted
+        // then is removed now.
+        dao.requeueInterrupted()
+        dao.getAll().filter { it.statusValue == DownloadStatus.REMOVING }.forEach {
+            File(it.rootPath).deleteRecursively()
+            dao.delete(it.key)
+        }
         setForegroundSafely(null, null)
         var retryLater = false
         while (!isStopped) {

@@ -4,6 +4,8 @@ import com.pokerlanka.mixflix.core.network.NetworkModule
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import okhttp3.Call
 import okhttp3.OkHttpClient
 import okhttp3.Request
@@ -47,15 +49,14 @@ object DownloadHttp {
             }
             .build()
 
-    /** Runs [call] and cancels it when the coroutine is cancelled, so a pause stops the transfer. */
+    /**
+     * Runs [call] off the main thread. Cancelling the caller (a pause) cancels the call, also
+     * while its body is still being read. Read the response off the main thread too.
+     */
     suspend fun execute(call: Call): Response {
-        val job = currentCoroutineContext()[Job]
-        val handle = job?.invokeOnCompletion { call.cancel() }
-        return try {
-            call.execute()
-        } finally {
-            handle?.dispose()
-        }
+        // Also runs when the caller ends normally; cancelling a finished call does nothing.
+        currentCoroutineContext()[Job]?.invokeOnCompletion { call.cancel() }
+        return withContext(Dispatchers.IO) { call.execute() }
     }
 
     /** Throws for an error status: [SourceExpiredException] when the address stopped working. */
@@ -67,18 +68,18 @@ object DownloadHttp {
         throw IOException("HTTP $code from ${response.request.url.host}")
     }
 
-    suspend fun fetchText(url: String, headers: Map<String, String>): Pair<String, String> {
+    suspend fun fetchText(url: String, headers: Map<String, String>): Pair<String, String> = withContext(Dispatchers.IO) {
         execute(client.newCall(request(url, headers))).use { response ->
             checkStatus(response)
             // Relative addresses in a playlist are relative to where it was really served from.
-            return response.request.url.toString() to (response.body?.string().orEmpty())
+            response.request.url.toString() to (response.body?.string().orEmpty())
         }
     }
 
-    suspend fun fetchBytes(url: String, headers: Map<String, String>): ByteArray {
+    suspend fun fetchBytes(url: String, headers: Map<String, String>): ByteArray = withContext(Dispatchers.IO) {
         execute(client.newCall(request(url, headers))).use { response ->
             checkStatus(response)
-            return response.body?.bytes() ?: ByteArray(0)
+            response.body?.bytes() ?: ByteArray(0)
         }
     }
 
@@ -93,7 +94,7 @@ object DownloadHttp {
         offset: Long = 0,
         length: Long = -1,
         onBytes: (Long) -> Unit = {}
-    ): Long {
+    ): Long = withContext(Dispatchers.IO) {
         val part = File(target.parentFile, target.name + ".part")
         target.parentFile?.mkdirs()
         val range = when {
@@ -130,7 +131,7 @@ object DownloadHttp {
                 part.delete()
                 throw IOException("Could not save ${target.name}")
             }
-            return written
+            written
         }
     }
 }

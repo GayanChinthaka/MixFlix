@@ -2,6 +2,8 @@ package com.pokerlanka.mixflix.core.download
 
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
@@ -15,7 +17,10 @@ object Mp4Downloader {
     const val FILE = "video.mp4"
 
     /** Returns the file's size once it is whole. */
-    suspend fun download(url: String, headers: Map<String, String>, root: File, onProgress: ProgressListener): Long {
+    suspend fun download(url: String, headers: Map<String, String>, root: File, onProgress: ProgressListener): Long =
+        withContext(Dispatchers.IO) { downloadBlocking(url, headers, root, onProgress) }
+
+    private suspend fun downloadBlocking(url: String, headers: Map<String, String>, root: File, onProgress: ProgressListener): Long {
         val target = File(root, FILE)
         if (target.exists()) return target.length()
         val part = File(root, "$FILE.part")
@@ -65,7 +70,9 @@ object Mp4Downloader {
     }
 
     /** The file's whole size from a one-byte request, or 0 when the server does not say. */
-    suspend fun size(url: String, headers: Map<String, String>): Long = runCatching {
+    suspend fun size(url: String, headers: Map<String, String>): Long = withContext(Dispatchers.IO) { sizeBlocking(url, headers) }
+
+    private suspend fun sizeBlocking(url: String, headers: Map<String, String>): Long = runCatching {
         DownloadHttp.execute(DownloadHttp.client.newCall(DownloadHttp.request(url, headers, "bytes=0-0"))).use { r ->
             DownloadHttp.checkStatus(r)
             // Some servers ignore the range and send the whole file: then Content-Length is the size.

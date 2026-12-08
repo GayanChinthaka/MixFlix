@@ -13,6 +13,8 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
@@ -238,11 +240,13 @@ class HlsDownloader(
             return finalUrl to parser.parse(Uri.parse(finalUrl), text.byteInputStream())
         }
 
-        private suspend fun pieceSize(url: String, headers: Map<String, String>): Long = runCatching {
-            DownloadHttp.execute(DownloadHttp.client.newCall(DownloadHttp.request(url, headers, "bytes=0-0"))).use { r ->
-                HttpRanges.totalFromContentRange(r.header("Content-Range")) ?: r.body?.contentLength()?.takeIf { it > 1 } ?: 0L
-            }
-        }.getOrDefault(0L)
+        private suspend fun pieceSize(url: String, headers: Map<String, String>): Long = withContext(Dispatchers.IO) {
+            runCatching {
+                DownloadHttp.execute(DownloadHttp.client.newCall(DownloadHttp.request(url, headers, "bytes=0-0"))).use { r ->
+                    HttpRanges.totalFromContentRange(r.header("Content-Range")) ?: r.body?.contentLength()?.takeIf { it > 1 } ?: 0L
+                }
+            }.getOrDefault(0L)
+        }
 
         private fun HlsMediaPlaylist.checkSavable(): HlsMediaPlaylist {
             if (!hasEndTag) throw UnsupportedStreamException("This is a live stream")
