@@ -239,6 +239,8 @@ fun VideoPlayerScreen(
     var isPlaying by remember { mutableStateOf(true) }
     var currentPos by remember { mutableLongStateOf(initialPositionMs) }
     var duration by remember { mutableLongStateOf(0L) }
+    // How far the video is loaded ahead, shown grey on the seek bar.
+    var bufferedPos by remember { mutableLongStateOf(0L) }
     // These states are written by the player listener, which is created once. They must keep
     // the same state object for the whole screen, so they are reset in prepareStream() for a
     // new stream instead of being keyed on streamResult (a keyed remember gives the listener
@@ -803,6 +805,7 @@ fun VideoPlayerScreen(
         while (true) {
             currentPos = exoPlayer.currentPosition.coerceAtLeast(0L)
             duration = exoPlayer.duration.coerceAtLeast(0L)
+            bufferedPos = exoPlayer.bufferedPosition.coerceAtLeast(0L)
             val now = android.os.SystemClock.elapsedRealtime()
             if (exoPlayer.isPlaying && now - lastSavedAt >= PROGRESS_SAVE_INTERVAL_MS) {
                 saveProgressNow()
@@ -1409,6 +1412,7 @@ fun VideoPlayerScreen(
                                 ) {
                                     val thumbSize = if (seekDragFraction != null) 18.dp else 12.dp
                                     val trackWidth = maxWidth - thumbSize
+                                    val loaded = loadedFraction(bufferedPos, duration)
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -1416,6 +1420,12 @@ fun VideoPlayerScreen(
                                             .clip(RoundedCornerShape(2.dp))
                                             .background(Color.White.copy(alpha = 0.28f))
                                     ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth(loaded)
+                                                .height(3.dp)
+                                                .background(LOADED_COLOR)
+                                        )
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxWidth(progress)
@@ -1546,7 +1556,7 @@ fun VideoPlayerScreen(
             exit = fadeOut(),
             modifier = Modifier.align(Alignment.BottomCenter)
         ) {
-            SeekPreviewBar(position = currentPos, duration = duration)
+            SeekPreviewBar(position = currentPos, duration = duration, bufferedPosition = bufferedPos)
         }
 
         // Brightness / volume level while swiping.
@@ -2499,8 +2509,9 @@ private fun SubtitleMenuDialog(items: List<SubtitleMenuItem>, onDismiss: () -> U
 
 /** Time, progress line and length, shown after a remote arrow seek. */
 @Composable
-private fun SeekPreviewBar(position: Long, duration: Long) {
+private fun SeekPreviewBar(position: Long, duration: Long, bufferedPosition: Long) {
     val progress = if (duration > 0L) (position.toFloat() / duration).coerceIn(0f, 1f) else 0f
+    val loaded = loadedFraction(bufferedPosition, duration)
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -2517,11 +2528,19 @@ private fun SeekPreviewBar(position: Long, duration: Long) {
                 .clip(RoundedCornerShape(2.dp))
                 .background(Color.White.copy(alpha = 0.28f))
         ) {
+            Box(Modifier.fillMaxWidth(loaded).height(4.dp).background(LOADED_COLOR))
             Box(Modifier.fillMaxWidth(progress).height(4.dp).background(Color(0xFFE50914)))
         }
         Text(formatTime(duration), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
+
+/** The loaded part of the seek bar: lighter than the track, under the red watched part. */
+private val LOADED_COLOR = Color.White.copy(alpha = 0.55f)
+
+/** How much of the video is loaded, 0..1; 0 while the length is not known. */
+private fun loadedFraction(bufferedPosition: Long, duration: Long): Float =
+    if (duration > 0L) (bufferedPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f
 
 @Composable
 private fun OptionButton(label: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
