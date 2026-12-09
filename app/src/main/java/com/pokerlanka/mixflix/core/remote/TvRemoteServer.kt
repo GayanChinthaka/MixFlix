@@ -6,6 +6,7 @@ import android.net.nsd.NsdServiceInfo
 import android.os.Build
 import com.google.gson.Gson
 import com.pokerlanka.mixflix.core.model.MediaType
+import com.pokerlanka.mixflix.core.model.SubtitleTrack
 import io.ktor.server.application.install
 import io.ktor.server.cio.CIO
 import io.ktor.server.engine.ApplicationEngine
@@ -152,7 +153,13 @@ class TvRemoteServer(private val context: Context) {
                                             positionMs = cmd.positionMs,
                                             streamUrl = cmd.streamUrl,
                                             streamHeaders = headersMap,
-                                            profileId = cmd.profileId
+                                            profileId = cmd.profileId,
+                                            // Only web addresses: a message must not make the TV open its own files.
+                                            subtitles = cmd.subtitles.orEmpty().mapNotNull { sub ->
+                                                val url = sub?.url?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
+                                                    ?: return@mapNotNull null
+                                                SubtitleTrack(url = url, label = sub.label ?: "Subtitle", language = sub.language ?: "und")
+                                            }
                                         )
                                     )
                                 }

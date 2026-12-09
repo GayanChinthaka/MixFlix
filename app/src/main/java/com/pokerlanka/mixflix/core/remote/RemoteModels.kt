@@ -1,6 +1,7 @@
 package com.pokerlanka.mixflix.core.remote
 
 import com.pokerlanka.mixflix.core.model.MediaType
+import com.pokerlanka.mixflix.core.model.SubtitleTrack
 
 data class DiscoveredTv(
     val deviceId: String,
@@ -28,6 +29,18 @@ data class RemoteCommand(
     val profileId: String? = null,
     /** GOOGLE_SIGN_IN: a Google ID token the TV signs in to sync with. */
     val idToken: String? = null,
+    /**
+     * PLAY_MEDIA: subtitles to show with [streamUrl], such as those saved with a download the
+     * phone serves. A TV before 5.0 ignores them.
+     */
+    val subtitles: List<RemoteSubtitle>? = null,
+)
+
+/** A subtitle file a phone sends with a video. Gson fills it, so any field can be null. */
+data class RemoteSubtitle(
+    val url: String? = null,
+    val label: String? = null,
+    val language: String? = null
 )
 
 data class RemoteResponse(
@@ -49,7 +62,8 @@ data class PlayOnTvRequest(
     val positionMs: Long = 0L,
     val streamUrl: String? = null,
     val streamHeaders: Map<String, String> = emptyMap(),
-    val profileId: String? = null
+    val profileId: String? = null,
+    val subtitles: List<SubtitleTrack> = emptyList()
 )
 
 /** What a TV answered when a phone asked it to sign in to Google. */

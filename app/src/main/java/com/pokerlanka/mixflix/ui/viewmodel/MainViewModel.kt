@@ -50,7 +50,10 @@ import com.pokerlanka.mixflix.core.servers.ServerRanker
 import com.pokerlanka.mixflix.core.player.StreamSource
 import com.pokerlanka.mixflix.core.download.DownloadEntity
 import com.pokerlanka.mixflix.core.download.DownloadKeys
+import com.pokerlanka.mixflix.core.download.DownloadLanServer
 import com.pokerlanka.mixflix.core.download.DownloadRepository
+import com.pokerlanka.mixflix.core.download.LanShare
+import com.pokerlanka.mixflix.core.download.WatchOnTvService
 import com.pokerlanka.mixflix.core.servers.ServerRepository
 import com.pokerlanka.mixflix.core.servers.ServerStats
 import com.pokerlanka.mixflix.core.remote.PlayOnTvRequest
@@ -330,7 +333,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         episode = req.episode,
                         resumePositionMs = req.positionMs,
                         preloadedStream = req.streamUrl?.let { url ->
-                            StreamResult(streamUrl = url, headers = req.streamHeaders, sourceLabel = "Cast from Phone")
+                            StreamResult(
+                                streamUrl = url,
+                                headers = req.streamHeaders,
+                                subtitles = req.subtitles,
+                                sourceLabel = "Cast from Phone"
+                            )
                         },
                         source = StreamSource.PHONE,
                         profileId = phoneProfile ?: activeProfileId.value
@@ -339,6 +347,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
         } else {
             downloadRepo.onAppStart()
+            // The TV closed the video (or this phone disconnected): stop sending downloads to it.
+            viewModelScope.launch {
+                var before: String? = null
+                phoneRemoteClient?.tvNowPlaying?.collect { now ->
+                    if (before != null && now == null && DownloadLanServer.get(application).isRunning) {
+                        AppLog.i("The TV closed the video; this phone stops sending it")
+                        WatchOnTvService.stop(application)
+                    }
+                    before = now
+                }
+            }
             // TV discovery runs only while the Connect Device screen is open.
             // Auto-reconnect to previously paired TV on app launch
             viewModelScope.launch {
@@ -768,6 +787,76 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 profileId = activeProfileId.value
             )
         )
+    }
+
+    /** What happened when a download was sent to the TV. */
+    enum class SendToTvResult { SENT, NOT_CONNECTED, NOT_AVAILABLE, FAILED }
+
+    /**
+     * Plays a finished download on the paired TV, from this phone over the Wi-Fi, then says
+     * how it went. [positionMs]: where to start; null goes on from Continue Watching.
+     * [closePlayerWhenSent]: the phone's player hands the video over to the TV.
+     */
+    fun playDownloadOnTv(item: DownloadEntity, positionMs: Long? = null, closePlayerWhenSent: Boolean = false) {
+        viewModelScope.launch {
+            val result = sendDownloadToTv(item, positionMs)
+            val app = getApplication<Application>()
+            val tvName = phoneRemoteClient?.pairedTvName?.value.orEmpty()
+            _notices.tryEmit(
+                when (result) {
+                    SendToTvResult.SENT -> app.getString(R.string.cast_download_playing_on, tvName)
+                    SendToTvResult.NOT_CONNECTED -> app.getString(R.string.cast_not_connected)
+                    SendToTvResult.NOT_AVAILABLE -> app.getString(R.string.player_error_download)
+                    SendToTvResult.FAILED -> app.getString(R.string.cast_download_failed)
+                }
+            )
+            if (result == SendToTvResult.SENT && closePlayerWhenSent) closePlayer()
+        }
+    }
+
+    private suspend fun sendDownloadToTv(item: DownloadEntity, positionMs: Long?): SendToTvResult {
+        val client = phoneRemoteClient ?: return SendToTvResult.NOT_CONNECTED
+        val tvHost = client.pairedTvHost ?: return SendToTvResult.NOT_CONNECTED
+        val app = getApplication<Application>()
+        // Checked first, so the server does not start for a download that is not there.
+        if (withContext(Dispatchers.IO) { downloadRepo.localStream(item) } == null) return SendToTvResult.NOT_AVAILABLE
+        val stream = try {
+            withContext(Dispatchers.IO) {
+                val phoneAddress = LanShare.addressTowards(tvHost)
+                    ?: throw java.io.IOException("This phone has no address on the TV's network")
+                downloadRepo.lanStream(item, DownloadLanServer.get(app).start(phoneAddress))
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            AppLog.w("Could not serve ${item.key} to the TV at $tvHost", e)
+            return SendToTvResult.FAILED
+        } ?: return SendToTvResult.NOT_AVAILABLE
+
+        val profileId = activeProfileId.value
+        val startAt = positionMs ?: library.getHistory(profileId, "${item.mediaType}_${item.mediaId}")
+            ?.takeIf { item.mediaTypeValue == MediaType.MOVIE || (it.seasonNumber == item.season && it.episodeNumber == item.episode) }
+            ?.positionMs ?: 0L
+        WatchOnTvService.start(app, item.episodeTitle?.let { "${item.title} · $it" } ?: item.title)
+        val sent = client.sendPlayToTv(
+            PlayOnTvRequest(
+                mediaId = item.mediaId,
+                mediaType = item.mediaTypeValue,
+                title = item.title,
+                season = item.season,
+                episode = item.episode,
+                positionMs = startAt,
+                streamUrl = stream.streamUrl,
+                subtitles = stream.subtitles,
+                profileId = profileId
+            )
+        )
+        if (!sent) {
+            WatchOnTvService.stop(app)
+            return SendToTvResult.NOT_CONNECTED
+        }
+        AppLog.i("Sent download ${item.key} to the TV from ${startAt / 1000}s with ${stream.subtitles.size} subtitles")
+        return SendToTvResult.SENT
     }
 
     fun retryPlayer() {

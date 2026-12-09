@@ -10,6 +10,8 @@
     <!-- Downloads: a notification shows progress while the download runs in the background -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+    <!-- Watch on TV: the phone sends a download to the TV over the Wi-Fi, also with the screen off -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CONNECTED_DEVICE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="com.android.providers.tv.permission.WRITE_EPG_DATA" />
     <uses-permission android:name="com.android.providers.tv.permission.READ_EPG_DATA" />
@@ -52,6 +54,12 @@
             android:name="androidx.work.impl.foreground.SystemForegroundService"
             android:foregroundServiceType="dataSync"
             tools:node="merge" />
+
+        <!-- Keeps the phone sending a download to the TV; Android 14+ needs its type declared. -->
+        <service
+            android:name=".core.download.WatchOnTvService"
+            android:exported="false"
+            android:foregroundServiceType="connectedDevice" />
 
     </application>
 

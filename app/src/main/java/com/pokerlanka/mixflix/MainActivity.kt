@@ -448,6 +448,13 @@ private fun MoviepireRoot(
             onServerFailed = { index -> viewModel.onServerFailed(index) },
             onSwitchServer = { index, resumeAt -> viewModel.switchPlayerServer(index, resumeAt) },
             onCastToTv = { pos ->
+                // A download goes to the TV from this phone's files, not as a phone file path.
+                val download = playerState.takeIf { it.source == com.pokerlanka.mixflix.core.player.StreamSource.DOWNLOAD }
+                    ?.let { p -> downloadsByKey[DownloadKeys.of(p.mediaType, p.mediaId, p.season, p.episode)] }
+                if (download != null) {
+                    viewModel.playDownloadOnTv(download, positionMs = pos, closePlayerWhenSent = true)
+                    return@VideoPlayerScreen
+                }
                 val sent = viewModel.castActivePlayerToTv(pos)
                 Toast.makeText(
                     context,
@@ -557,6 +564,12 @@ private fun MoviepireRoot(
                 )
             },
             onPlayOnTv = { details, season, ep ->
+                // A finished download plays on the TV from this phone, as Play does here.
+                val download = downloadsByKey[DownloadKeys.of(details.mediaType, details.id, season, ep)]
+                if (download?.statusValue == DownloadStatus.COMPLETED) {
+                    viewModel.playDownloadOnTv(download)
+                    return@DetailsScreen
+                }
                 val sent = viewModel.sendToPairedTv(
                     mediaId = details.id,
                     mediaType = details.mediaType,
@@ -663,6 +676,7 @@ private fun MoviepireRoot(
                             Toast.makeText(context, R.string.player_error_download, Toast.LENGTH_LONG).show()
                         }
                     },
+                    onPlayOnTv = if (pairedTvName.isNullOrBlank()) null else { item -> viewModel.playDownloadOnTv(item) },
                     onPause = { downloadsViewModel.pause(it.key) },
                     onResume = {
                         askForNotifications()

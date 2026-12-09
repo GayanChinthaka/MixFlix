@@ -20,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Cast
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.Pause
@@ -79,6 +80,8 @@ fun DownloadsScreen(
     onRefreshStorage: () -> Unit,
     onSetWifiOnly: (Boolean) -> Unit,
     onPlay: (DownloadEntity) -> Unit,
+    /** Plays a finished download on the paired TV; null when no TV is paired. */
+    onPlayOnTv: ((DownloadEntity) -> Unit)?,
     onPause: (DownloadEntity) -> Unit,
     onResume: (DownloadEntity) -> Unit,
     onFindAgain: (DownloadEntity) -> Unit,
@@ -162,6 +165,7 @@ fun DownloadsScreen(
                 wifiOnly = wifiOnly,
                 sizeText = ::size,
                 onPlay = { onPlay(item) },
+                onPlayOnTv = onPlayOnTv?.let { send -> { send(item) } },
                 onPause = { onPause(item) },
                 onResume = { onResume(item) },
                 onFindAgain = { onFindAgain(item) },
@@ -207,6 +211,7 @@ private fun DownloadRow(
     wifiOnly: Boolean,
     sizeText: (Long) -> String,
     onPlay: () -> Unit,
+    onPlayOnTv: (() -> Unit)?,
     onPause: () -> Unit,
     onResume: () -> Unit,
     onFindAgain: () -> Unit,
@@ -284,6 +289,11 @@ private fun DownloadRow(
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(0.dp)) {
+                if (status == DownloadStatus.COMPLETED && onPlayOnTv != null) {
+                    IconButton(onClick = onPlayOnTv) {
+                        Icon(Icons.Default.Cast, contentDescription = stringResource(R.string.player_watch_on_tv), tint = Color(0xFF58A6FF))
+                    }
+                }
                 when (status) {
                     DownloadStatus.COMPLETED -> IconButton(onClick = onPlay) {
                         Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.download_action_play), tint = TextPrimary)

@@ -187,19 +187,29 @@ class DownloadRepository private constructor(private val context: Context) {
     }
 
     /** The saved video as the player opens it, or null when it is not complete. */
-    fun localStream(item: DownloadEntity): StreamResult? {
+    fun localStream(item: DownloadEntity): StreamResult? =
+        savedStream(item) { path -> Uri.fromFile(File(item.rootPath, path)).toString() }
+
+    /**
+     * The saved video as a TV on the same Wi-Fi opens it from this phone, under [baseUrl]
+     * (from [DownloadLanServer.start]), or null when it is not complete.
+     */
+    fun lanStream(item: DownloadEntity, baseUrl: String): StreamResult? =
+        savedStream(item) { path -> "$baseUrl/${Uri.encode(item.key)}/" + path.split('/').joinToString("/") { Uri.encode(it) } }
+
+    /** The video and its subtitles, each at [address] of its path inside the download's folder. */
+    private fun savedStream(item: DownloadEntity, address: (path: String) -> String): StreamResult? {
         if (item.statusValue != DownloadStatus.COMPLETED) return null
         val root = File(item.rootPath)
-        val file = when (item.kindValue) {
-            DownloadKind.HLS -> File(root, LocalPlaylistWriter.MASTER)
-            DownloadKind.MP4 -> File(root, Mp4Downloader.FILE)
+        val video = when (item.kindValue) {
+            DownloadKind.HLS -> LocalPlaylistWriter.MASTER
+            DownloadKind.MP4 -> Mp4Downloader.FILE
         }
-        if (!file.exists()) return null
-        val subtitles = savedSubtitles(item).mapNotNull { sub ->
-            val f = File(root, sub.file)
-            if (f.exists()) SubtitleTrack(url = Uri.fromFile(f).toString(), label = sub.label, language = sub.language) else null
-        }
-        return StreamResult(streamUrl = Uri.fromFile(file).toString(), subtitles = subtitles, sourceLabel = "Downloaded")
+        if (!File(root, video).exists()) return null
+        val subtitles = savedSubtitles(item)
+            .filter { File(root, it.file).exists() }
+            .map { SubtitleTrack(url = address(it.file), label = it.label, language = it.language) }
+        return StreamResult(streamUrl = address(video), subtitles = subtitles, sourceLabel = "Downloaded")
     }
 
     fun posterFile(item: DownloadEntity): File? = File(item.rootPath, POSTER).takeIf { it.exists() }

@@ -65,4 +65,12 @@
     <string name="download_prepare_found_again">Found the video again. The download goes on.</string>
     <string name="download_queued_toast">Added to Downloads</string>
     <string name="download_player_action">Download</string>
+
+    <!-- Watching a download on the TV -->
+    <string name="watch_on_tv_channel">Watching on TV</string>
+    <string name="watch_on_tv_notification_title">Playing on the TV from this phone</string>
+    <string name="watch_on_tv_notification_text">%1$s. Keep the phone on the same Wi-Fi as the TV.</string>
+    <string name="watch_on_tv_stop">Stop</string>
+    <string name="cast_download_playing_on">Playing on %1$s from this phone</string>
+    <string name="cast_download_failed">Could not send the download to the TV. Make sure the phone and the TV are on the same Wi-Fi.</string>
 </resources>

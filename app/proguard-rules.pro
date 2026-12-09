@@ -21,6 +21,7 @@
 # Phone <-> TV remote messages:
 -keep class com.pokerlanka.mixflix.core.remote.RemoteCommand { *; }
 -keep class com.pokerlanka.mixflix.core.remote.RemoteResponse { *; }
+-keep class com.pokerlanka.mixflix.core.remote.RemoteSubtitle { *; }
 # Anonymous TypeToken subclasses (object : TypeToken<List<...>>() {}):
 -keep,allowobfuscation,allowshrinking class com.google.gson.reflect.TypeToken
 -keep,allowobfuscation,allowshrinking class * extends com.google.gson.reflect.TypeToken

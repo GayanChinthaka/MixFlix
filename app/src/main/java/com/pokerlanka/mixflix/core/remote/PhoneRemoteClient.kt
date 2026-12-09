@@ -112,8 +112,17 @@ class PhoneRemoteClient(private val context: Context) {
         discoveryListener = null
     }
 
+    /** The address of the TV this phone connects to. */
+    @Volatile
+    private var tvAddress: String? = null
+
+    /** The paired TV's address on the Wi-Fi, or null when no TV is paired now. */
+    val pairedTvHost: String?
+        get() = tvAddress.takeIf { webSocket != null && !_pairedTvName.value.isNullOrBlank() }
+
     fun connectAndPair(host: String, port: Int = TvRemoteServer.DEFAULT_PORT, pin: String) {
         disconnect()
+        tvAddress = host
         _connectionError.value = null
         val req = Request.Builder().url("ws://$host:$port/ws").build()
         webSocket = webSocketClient.newWebSocket(req, object : WebSocketListener() {
@@ -173,7 +182,9 @@ class PhoneRemoteClient(private val context: Context) {
             positionMs = req.positionMs,
             streamUrl = req.streamUrl,
             streamHeadersJson = if (req.streamHeaders.isNotEmpty()) gson.toJson(req.streamHeaders) else null,
-            profileId = req.profileId
+            profileId = req.profileId,
+            subtitles = req.subtitles.takeIf { it.isNotEmpty() }
+                ?.map { RemoteSubtitle(url = it.url, label = it.label, language = it.language) }
         )
         return ws.send(gson.toJson(cmd))
     }
