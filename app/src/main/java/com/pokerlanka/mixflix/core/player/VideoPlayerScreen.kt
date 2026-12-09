@@ -847,10 +847,12 @@ fun VideoPlayerScreen(
         if (showControls && streamResult != null && !isLocked && !isInPipMode) {
             delay(100L)
             runCatching { playPauseFocusRequester.requestFocus() }
+                .onFailure { AppLog.w("Could not focus Play/Pause", it) }
         } else if (!showControls) {
             // Otherwise focus stays on a hidden button, and the next arrow press brings it back.
             delay(50L)
             runCatching { playerAreaFocusRequester.requestFocus() }
+                .onFailure { AppLog.w("Could not focus the player area", it) }
         }
     }
 
@@ -900,7 +902,11 @@ fun VideoPlayerScreen(
             .fillMaxSize()
             .background(Color.Black)
             .focusRequester(playerAreaFocusRequester)
-            .then(if (!showControls && activeError == null) Modifier.focusable() else Modifier)
+            // Always a focus target, focusable only while the controls are hidden. Adding or
+            // removing focusable() here puts a focus target above the focused button, and the
+            // next arrow press crashed the app ("ActiveParent must have a focusedChild").
+            .focusProperties { canFocus = !showControls && activeError == null }
+            .focusable()
             .onPreviewKeyEvent { event ->
                 // While the controls are hidden, left and right seek, whichever element has focus.
                 val code = event.nativeKeyEvent.keyCode
