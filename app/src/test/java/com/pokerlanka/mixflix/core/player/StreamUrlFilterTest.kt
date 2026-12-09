@@ -36,4 +36,21 @@ class StreamUrlFilterTest {
         assertFalse(StreamUrlFilter.isLikelyStream("https://cdn.example.com/hls.mp4.js"))
         assertFalse(StreamUrlFilter.isLikelyStream("https://cdn.example.com/page.html"))
     }
+
+    @Test
+    fun subtitleFilesAreKept() {
+        assertTrue(StreamUrlFilter.isSubtitleFile("https://cdn.example.com/subs/en.vtt"))
+        assertTrue(StreamUrlFilter.isSubtitleFile("https://cdn.example.com/subs/movie.srt?token=1"))
+        assertTrue(StreamUrlFilter.isSubtitleFile("https://cdn.example.com/get?file=eng.vtt"))
+    }
+
+    @Test
+    fun seekBarPreviewMapsAreNotSubtitles() {
+        // Shown as a subtitle, a preview map reads "sprite-01.webp#xywh=0,0,180,101".
+        assertFalse(StreamUrlFilter.isSubtitleFile("https://cdn.example.com/x/thumbnails.vtt"))
+        assertFalse(StreamUrlFilter.isSubtitleFile("https://cdn.example.com/x/sprite.vtt?v=2"))
+        assertFalse(StreamUrlFilter.isSubtitleFile("https://cdn.example.com/storyboard/main.vtt"))
+        assertFalse(StreamUrlFilter.isSubtitleFile("https://cdn.example.com/x/seek-preview.vtt"))
+        assertFalse(StreamUrlFilter.isSubtitleFile("https://cdn.example.com/x/movie.mp4"))
+    }
 }

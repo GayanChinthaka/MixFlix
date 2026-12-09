@@ -258,9 +258,13 @@ fun configureAdBlockedSnifferWebView(
             }
 
             if (lower.contains(".vtt") || lower.contains(".srt")) {
-                synchronized(subtitles) {
+                val name = cleanPath.substringAfterLast('/')
+                if (!StreamUrlFilter.isSubtitleFile(reqUrl)) {
+                    AppLog.i("Not a subtitle on ${server.name}: $name (seek-bar previews)")
+                } else synchronized(subtitles) {
                     if (subtitles.none { it.url == reqUrl }) {
                         subtitles.add(SubtitleTrack(url = reqUrl, label = "Site Sub ${subtitles.size + 1}"))
+                        AppLog.i("Subtitle on ${server.name}: $name")
                     }
                 }
             }

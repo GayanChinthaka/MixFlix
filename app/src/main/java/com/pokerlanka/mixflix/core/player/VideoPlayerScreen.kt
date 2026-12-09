@@ -189,7 +189,8 @@ private data class VideoQualityOption(
 private data class SubtitleTrackOption(
     val label: String,
     val groupIndex: Int,
-    val trackIndex: Int
+    val trackIndex: Int,
+    val language: String? = null
 )
 
 @OptIn(UnstableApi::class)
@@ -267,6 +268,8 @@ fun VideoPlayerScreen(
     var subtitleOptions by remember { mutableStateOf<List<SubtitleTrackOption>>(emptyList()) }
     var selectedSubtitleIdx by remember { mutableIntStateOf(-1) }
     var appliedDefaultTracks by remember { mutableStateOf(false) }
+    // The unlisted subtitles last written to the log, so the same list is written once.
+    var loggedUnlistedSubtitles by remember { mutableStateOf("") }
     var localSubtitles by remember { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
 
     var seekDragFraction by remember { mutableStateOf<Float?>(null) }
@@ -650,6 +653,8 @@ fun VideoPlayerScreen(
         val qList = mutableListOf<VideoQualityOption>()
         val sList = mutableListOf<SubtitleTrackOption>()
         var activeSub = -1
+        var unlistedSubOn = false
+        val unlisted = mutableListOf<String>()
 
         tracks.groups.forEachIndexed { gIdx, group ->
             when (group.type) {
@@ -664,10 +669,16 @@ fun VideoPlayerScreen(
                 C.TRACK_TYPE_TEXT -> {
                     for (i in 0 until group.length) {
                         val fmt = group.getTrackFormat(i)
+                        // Sinhala and English only: a stream can carry others, such as Italian.
+                        if (!SubtitleLanguages.isShown(fmt.language, fmt.label)) {
+                            if (group.isTrackSelected(i)) unlistedSubOn = true
+                            unlisted += fmt.label ?: fmt.language ?: "?"
+                            continue
+                        }
                         val label = fmt.label ?: fmt.language?.uppercase()
                             ?: context.getString(R.string.player_subtitle_fallback, sList.size + 1)
                         val idx = sList.size
-                        sList.add(SubtitleTrackOption(label, gIdx, i))
+                        sList.add(SubtitleTrackOption(label, gIdx, i, fmt.language))
                         if (group.isTrackSelected(i)) {
                             activeSub = idx
                         }
@@ -678,6 +689,11 @@ fun VideoPlayerScreen(
         qualityOptions = qList.sortedByDescending { it.height }
         subtitleOptions = sList
         selectedSubtitleIdx = activeSub
+        val unlistedText = unlisted.joinToString()
+        if (unlistedText != loggedUnlistedSubtitles) {
+            loggedUnlistedSubtitles = unlistedText
+            if (unlisted.isNotEmpty()) AppLog.i("Not listing ${unlisted.size} subtitles in other languages: $unlistedText")
+        }
 
         pendingSubtitleLabel?.let { wanted ->
             val matchIdx = sList.indexOfFirst { it.label == wanted }
@@ -712,10 +728,7 @@ fun VideoPlayerScreen(
                 selectedSubtitleIdx = -1
                 changed = true
             } else if (sList.isNotEmpty()) {
-                val targetPrefixes = if (defaultSubtitleLang == "si") listOf("සිංහල", "SIN", "SI") else listOf("ENGLISH", "ENG", "EN")
-                val matchIdx = sList.indexOfFirst { opt ->
-                    targetPrefixes.any { p -> opt.label.uppercase().contains(p.uppercase()) }
-                }
+                val matchIdx = SubtitleLanguages.defaultIndex(sList.map { it.language to it.label }, defaultSubtitleLang)
                 if (matchIdx >= 0) {
                     val opt = sList[matchIdx]
                     val group = tracks.groups[opt.groupIndex].mediaTrackGroup
@@ -728,6 +741,14 @@ fun VideoPlayerScreen(
             if (changed) {
                 exoPlayer.trackSelectionParameters = builder.build()
             }
+        }
+
+        // The stream turned on one of its own subtitles that is not listed: turn it off, as the
+        // list shows nothing chosen.
+        if (unlistedSubOn && selectedSubtitleIdx < 0) {
+            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+                .build()
         }
     }
 
@@ -848,8 +869,9 @@ fun VideoPlayerScreen(
             delay(100L)
             runCatching { playPauseFocusRequester.requestFocus() }
                 .onFailure { AppLog.w("Could not focus Play/Pause", it) }
-        } else if (!showControls) {
+        } else if (!showControls && streamResult != null) {
             // Otherwise focus stays on a hidden button, and the next arrow press brings it back.
+            // While the video is being found, its Change server and Cancel buttons take focus.
             delay(50L)
             runCatching { playerAreaFocusRequester.requestFocus() }
                 .onFailure { AppLog.w("Could not focus the player area", it) }
@@ -905,7 +927,8 @@ fun VideoPlayerScreen(
             // Always a focus target, focusable only while the controls are hidden. Adding or
             // removing focusable() here puts a focus target above the focused button, and the
             // next arrow press crashed the app ("ActiveParent must have a focusedChild").
-            .focusProperties { canFocus = !showControls && activeError == null }
+            // Not while the video is being found: arrows could not leave it for Change server.
+            .focusProperties { canFocus = !showControls && activeError == null && streamResult != null }
             .focusable()
             .onPreviewKeyEvent { event ->
                 // While the controls are hidden, left and right seek, whichever element has focus.
@@ -1034,6 +1057,10 @@ fun VideoPlayerScreen(
                         factory = { ctx ->
                             WebView(ctx).apply {
                                 layoutParams = FrameLayout.LayoutParams(1, 1)
+                                // A hidden page must not take the remote's keys from the buttons.
+                                isFocusable = false
+                                isFocusableInTouchMode = false
+                                descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
                                 tag = configureAdBlockedSnifferWebView(
                                     webView = this,
                                     server = server,
@@ -1045,7 +1072,7 @@ fun VideoPlayerScreen(
                             }
                         },
                         onRelease = { webView -> (webView.tag as? SnifferHandle)?.release() },
-                        modifier = Modifier.size(1.dp)
+                        modifier = Modifier.size(1.dp).focusProperties { canFocus = false }
                     )
                     LaunchedEffect(waitNonce, streamTimeoutSeconds) {
                         delay(streamTimeoutSeconds.coerceAtLeast(5) * 1000L)
@@ -1131,6 +1158,14 @@ fun VideoPlayerScreen(
                                 }
                             }
                         } else {
+                            // A remote starts on Change server (or Cancel), as nothing else here takes keys.
+                            val findingFocus = remember { FocusRequester() }
+                            val canChangeServer = candidateServers.size > 1
+                            LaunchedEffect(Unit) {
+                                delay(80L)
+                                runCatching { findingFocus.requestFocus() }
+                                    .onFailure { AppLog.w("Could not focus the finding buttons", it) }
+                            }
                             Text(
                                 text = stringResource(
                                     R.string.player_finding_stream,
@@ -1143,10 +1178,17 @@ fun VideoPlayerScreen(
                             )
                             Spacer(modifier = Modifier.height(16.dp))
                             Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                if (candidateServers.size > 1) {
-                                    ChangeServerPill(onClick = { showServerPicker = true })
+                                if (canChangeServer) {
+                                    ChangeServerPill(
+                                        onClick = { showServerPicker = true },
+                                        modifier = Modifier.focusRequester(findingFocus)
+                                    )
                                 }
-                                FocusablePlayerPill(onClick = onBack, containerColor = Color.White.copy(alpha = 0.12f)) {
+                                FocusablePlayerPill(
+                                    onClick = onBack,
+                                    modifier = if (canChangeServer) Modifier else Modifier.focusRequester(findingFocus),
+                                    containerColor = Color.White.copy(alpha = 0.12f)
+                                ) {
                                     Text(stringResource(R.string.player_cancel), color = Color.White, fontSize = 13.sp)
                                 }
                             }
@@ -2137,8 +2179,8 @@ private fun FocusablePlayerPill(
 }
 
 @Composable
-private fun ChangeServerPill(onClick: () -> Unit) {
-    FocusablePlayerPill(onClick = onClick, containerColor = Color.White.copy(alpha = 0.12f)) {
+private fun ChangeServerPill(onClick: () -> Unit, modifier: Modifier = Modifier) {
+    FocusablePlayerPill(onClick = onClick, modifier = modifier, containerColor = Color.White.copy(alpha = 0.12f)) {
         Icon(Icons.Default.Dns, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
         Text(stringResource(R.string.player_change_server), color = Color.White, fontSize = 13.sp)
