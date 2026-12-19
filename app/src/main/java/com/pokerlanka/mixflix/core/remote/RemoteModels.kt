@@ -7,7 +7,9 @@ data class DiscoveredTv(
     val deviceId: String,
     val name: String,
     val host: String,
-    val port: Int
+    val port: Int,
+    /** The TV's own id, which stays when its address changes. Null from a TV app before 5.3. */
+    val tvId: String? = null
 )
 
 data class RemoteCommand(
@@ -47,6 +49,8 @@ data class RemoteResponse(
     val type: String, // PAIR_OK, PAIR_FAIL, STATUS, SIGN_IN_RESULT
     val message: String? = null,
     val tvName: String? = null,
+    /** PAIR_OK: the TV's own id, which stays when its address changes. A TV app before 5.3 sends none. */
+    val tvId: String? = null,
     val playingTitle: String? = null,
     val isPlaying: Boolean = false,
     /** SIGN_IN_RESULT: whether the TV is now syncing. */

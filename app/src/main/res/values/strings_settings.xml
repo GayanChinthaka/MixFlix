@@ -29,6 +29,9 @@
     <string name="settings_pair_phone_desc">Pair with phone via 6-digit PIN or QR</string>
     <string name="settings_connected_to">Connected to %1$s</string>
     <string name="settings_pair_android_tv">Pair with Android TV</string>
+    <string name="settings_tv_connecting">%1$s · connecting…</string>
+    <string name="settings_tv_unreachable">%1$s · not found on this Wi-Fi</string>
+    <string name="settings_tv_pair_again">%1$s · pair again</string>
     <string name="settings_cache_summary">Cache: %1$s</string>
     <string name="settings_current_version">Current version: v%1$s</string>
     <string name="settings_about_summary">MixFlix • %1$s</string>
@@ -128,7 +131,12 @@
     <!-- Settings: connect device (phone side) -->
     <string name="settings_connected_tv">Connected TV</string>
     <string name="settings_video_on_tv_only">Video loads on TV only</string>
-    <string name="settings_disconnect">Disconnect</string>
+    <string name="settings_saved_tv">Your TV</string>
+    <string name="settings_saved_tv_connecting">Connecting…</string>
+    <string name="settings_saved_tv_unreachable">Not found on this Wi-Fi. Open MixFlix on the TV: this phone keeps trying while the app is open.</string>
+    <string name="settings_saved_tv_pin_changed">The TV\'s code changed. Enter the code shown on the TV below to pair again.</string>
+    <string name="settings_try_again">Try again</string>
+    <string name="settings_forget_tv">Forget TV</string>
     <string name="settings_available_tvs">Available TVs on Wi-Fi</string>
     <string name="settings_auto_discovery">Auto-Discovery (Same Wi-Fi)</string>
     <string name="settings_scan">Scan</string>

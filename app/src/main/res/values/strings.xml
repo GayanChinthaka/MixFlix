@@ -104,6 +104,8 @@
     <!-- TV pairing replies, shown on the phone -->
     <string name="pair_ok">Paired with %1$s</string>
     <string name="pair_invalid_pin">Wrong PIN. Check the 6-digit code shown on the TV.</string>
+    <string name="tv_pin_changed">%1$s did not accept the saved code: its code changed. Enter the code shown on the TV to pair again.</string>
+    <string name="tv_no_answer">The TV did not answer. Make sure MixFlix is open on the TV and both are on the same Wi-Fi.</string>
     <string name="pair_locked">Too many wrong PINs. Wait a minute, then try again.</string>
 
     <!-- Remote play request without a title -->

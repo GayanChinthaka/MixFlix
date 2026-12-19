@@ -58,6 +58,7 @@ import com.pokerlanka.mixflix.core.servers.ServerRepository
 import com.pokerlanka.mixflix.core.servers.ServerStats
 import com.pokerlanka.mixflix.core.remote.PlayOnTvRequest
 import com.pokerlanka.mixflix.core.remote.PhoneRemoteClient
+import com.pokerlanka.mixflix.core.remote.SavedTv
 import com.pokerlanka.mixflix.core.remote.TvRemoteServer
 import com.pokerlanka.mixflix.core.settings.AppSettingsRepository
 import com.pokerlanka.mixflix.core.settings.ThemeMode
@@ -70,7 +71,6 @@ import com.pokerlanka.mixflix.core.network.NetworkModule
 import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.util.ErrorMessages
 import com.pokerlanka.mixflix.core.util.suspendRunCatching
-import kotlinx.coroutines.withTimeoutOrNull
 import androidx.annotation.StringRes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -142,7 +142,6 @@ data class PlayerSessionState(
     val localStream: StreamResult? = null
 )
 
-private const val PAIRING_TIMEOUT_MS = 10_000L
 private const val TV_CHANNEL_PUBLISH_DEBOUNCE_MS = 2_000L
 private const val SEARCH_DEBOUNCE_MS = 350L
 
@@ -359,11 +358,27 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 }
             }
             // TV discovery runs only while the Connect Device screen is open.
-            // Auto-reconnect to previously paired TV on app launch
+            // The saved TV: the client stays connected to it while the app is open.
             viewModelScope.launch {
-                val s = settingsRepo.settingsFlow.first()
-                if (s.savedTvHost.isNotBlank() && s.savedTvPin.length == 6) {
-                    phoneRemoteClient?.connectAndPair(s.savedTvHost, s.savedTvPort, s.savedTvPin)
+                settingsRepo.settingsFlow
+                    .map { s ->
+                        if (s.savedTvHost.isNotBlank() && s.savedTvPin.length == 6) {
+                            SavedTv(s.savedTvHost, s.savedTvPort, s.savedTvPin, s.savedTvName, s.savedTvId.ifBlank { null })
+                        } else null
+                    }
+                    .distinctUntilChanged()
+                    .collect { phoneRemoteClient?.setSavedTv(it) }
+            }
+            // A TV accepted the PIN: save it, or its new address. However long it took to answer.
+            viewModelScope.launch {
+                phoneRemoteClient?.paired?.collect { tv ->
+                    val s = settingsRepo.settingsFlow.first()
+                    val unchanged = s.savedTvHost == tv.host && s.savedTvPort == tv.port && s.savedTvPin == tv.pin &&
+                        s.savedTvName == tv.name && s.savedTvId == tv.tvId.orEmpty()
+                    if (!unchanged) {
+                        AppLog.i("Saved the TV ${tv.name} at ${tv.host}:${tv.port}")
+                        settingsRepo.savePairedTv(tv.host, tv.port, tv.pin, tv.name, tv.tvId)
+                    }
                 }
             }
         }
@@ -982,25 +997,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setTimeoutAction(action: TimeoutAction) = viewModelScope.launch { settingsRepo.setTimeoutAction(action) }
     fun disconnectTvClients() { tvRemoteServer?.disconnectAll() }
 
+    /** Pairs with a TV. It is saved when it accepts the PIN (see the [PhoneRemoteClient.paired] collector). */
     fun pairWithTv(host: String, port: Int, pin: String) {
-        val client = phoneRemoteClient ?: return
-        client.connectAndPair(host, port, pin)
-        viewModelScope.launch {
-            // Save the TV only once it has accepted the PIN, however long that takes.
-            val tvName = withTimeoutOrNull(PAIRING_TIMEOUT_MS) {
-                client.pairedTvName.first { !it.isNullOrBlank() }
-            }
-            if (tvName != null) {
-                settingsRepo.savePairedTv(host, port, pin, tvName)
-            } else {
-                AppLog.w("Pairing with $host:$port did not finish within ${PAIRING_TIMEOUT_MS / 1000}s")
-            }
-        }
+        phoneRemoteClient?.pair(host, port, pin)
     }
 
+    /** Forgets the saved TV: the phone disconnects and stops trying to reach it. */
     fun disconnectFromTv() {
-        phoneRemoteClient?.disconnect()
+        phoneRemoteClient?.setSavedTv(null)
         viewModelScope.launch { settingsRepo.clearPairedTv() }
+    }
+
+    /** Tries the saved TV again now. */
+    fun retryTv() {
+        phoneRemoteClient?.retryNow()
     }
     /** Clears Continue Watching for the profile in use. */
     fun clearHistory() {
@@ -1060,9 +1070,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // ---- Account and profiles ---------------------------------------------------------------
 
     /** The app came to the front: pick up changes from other devices. */
-    fun onAppForeground() = sync.resume()
+    fun onAppForeground() {
+        sync.resume()
+        phoneRemoteClient?.setForeground(true)
+    }
 
-    fun onAppBackground() = sync.pause()
+    fun onAppBackground() {
+        sync.pause()
+        phoneRemoteClient?.setForeground(false)
+    }
 
     fun openProfilePicker() {
         _profilePickerOpen.value = true
@@ -1228,7 +1244,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     override fun onCleared() {
         super.onCleared()
         tvRemoteServer?.stop()
-        phoneRemoteClient?.stopDiscovery()
-        phoneRemoteClient?.disconnect()
+        phoneRemoteClient?.release()
     }
 }

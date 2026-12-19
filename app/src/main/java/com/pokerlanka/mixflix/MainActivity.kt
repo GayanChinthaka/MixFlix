@@ -310,6 +310,8 @@ private fun MoviepireRoot(
         ?: remember { MutableStateFlow(null) }).collectAsState()
     val pairingError by (viewModel.phoneRemoteClient?.connectionError
         ?: remember { MutableStateFlow(null) }).collectAsState()
+    val tvLinkState by (viewModel.phoneRemoteClient?.linkState
+        ?: remember { MutableStateFlow(com.pokerlanka.mixflix.core.remote.TvLinkState.NONE) }).collectAsState()
     val tvNowPlaying by (viewModel.phoneRemoteClient?.tvNowPlaying
         ?: remember { MutableStateFlow(null) }).collectAsState()
     val tvClients by (viewModel.tvRemoteServer?.connectedClients
@@ -715,6 +717,7 @@ private fun MoviepireRoot(
                     discoveredTvs = discoveredTvs,
                     pairedTvName = pairedTvName,
                     pairingError = pairingError,
+                    tvLinkState = tvLinkState,
                     cacheSizeBytes = cacheSizeBytes,
                     updateState = updateState,
                     serverList = serverList,
@@ -734,6 +737,7 @@ private fun MoviepireRoot(
                     onStopTvDiscovery = { viewModel.phoneRemoteClient?.stopDiscovery() },
                     onPairTv = { host, port, pin -> viewModel.pairWithTv(host, port, pin) },
                     onDisconnectTv = { viewModel.disconnectFromTv() },
+                    onRetryTv = { viewModel.retryTv() },
                     onDisconnectAllPhones = { viewModel.disconnectTvClients() },
                     onRefreshCacheSize = { viewModel.refreshCacheSize() },
                     hiddenTvRows = hiddenTvRows.size,

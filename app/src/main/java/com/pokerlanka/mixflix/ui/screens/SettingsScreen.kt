@@ -131,6 +131,7 @@ import com.pokerlanka.mixflix.BuildConfig
 import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.player.TimeoutAction
 import com.pokerlanka.mixflix.core.remote.DiscoveredTv
+import com.pokerlanka.mixflix.core.remote.TvLinkState
 import com.pokerlanka.mixflix.core.remote.TvRemoteServer
 import com.pokerlanka.mixflix.core.settings.UserSettings
 import com.pokerlanka.mixflix.core.updater.MixFlixUpdater
@@ -183,6 +184,7 @@ fun SettingsScreen(
     discoveredTvs: List<DiscoveredTv>,
     pairedTvName: String?,
     pairingError: String?,
+    tvLinkState: TvLinkState = TvLinkState.NONE,
     cacheSizeBytes: Long,
     updateState: UpdateCheckState,
     serverList: ServerList,
@@ -202,6 +204,7 @@ fun SettingsScreen(
     onStopTvDiscovery: () -> Unit = {},
     onPairTv: (host: String, port: Int, pin: String) -> Unit,
     onDisconnectTv: () -> Unit,
+    onRetryTv: () -> Unit = {},
     onDisconnectAllPhones: () -> Unit = {},
     onRefreshCacheSize: () -> Unit = {},
     hiddenTvRows: Int = 0,
@@ -226,6 +229,7 @@ fun SettingsScreen(
             accountHeader = accountHeader,
             onSwitchProfile = onSwitchProfile,
             pairedTvName = pairedTvName,
+            tvLinkState = tvLinkState,
             tvConnectedClients = tvConnectedClients,
             cacheSizeBytes = cacheSizeBytes,
             updateState = updateState,
@@ -264,12 +268,15 @@ fun SettingsScreen(
             tvConnectedClients = tvConnectedClients,
             discoveredTvs = discoveredTvs,
             pairedTvName = pairedTvName,
+            savedTvName = settings.savedTvName.takeIf { tvLinkState != TvLinkState.NONE },
+            tvLinkState = tvLinkState,
             pairingError = pairingError,
             onBack = { activeSection = SettingsSection.MAIN },
             onRefreshTvs = onRefreshTvs,
             onStopTvDiscovery = onStopTvDiscovery,
             onPairTv = onPairTv,
             onDisconnectTv = onDisconnectTv,
+            onRetryTv = onRetryTv,
             onDisconnectAllPhones = onDisconnectAllPhones
         )
         SettingsSection.STORAGE -> StorageSettingsSubScreen(
@@ -303,6 +310,7 @@ private fun SettingsMainMenu(
     accountHeader: AccountHeader,
     onSwitchProfile: () -> Unit,
     pairedTvName: String?,
+    tvLinkState: TvLinkState,
     tvConnectedClients: Int,
     cacheSizeBytes: Long,
     updateState: UpdateCheckState,
@@ -321,7 +329,15 @@ private fun SettingsMainMenu(
     val deviceDesc = if (isTv) {
         if (tvConnectedClients > 0) pluralStringResource(R.plurals.settings_phones_connected, tvConnectedClients, tvConnectedClients) else stringResource(R.string.settings_pair_phone_desc)
     } else {
-        if (!pairedTvName.isNullOrBlank()) stringResource(R.string.settings_connected_to, pairedTvName) else stringResource(R.string.settings_pair_android_tv)
+        val savedName = settings.savedTvName.ifBlank { null }
+        when {
+            !pairedTvName.isNullOrBlank() -> stringResource(R.string.settings_connected_to, pairedTvName)
+            savedName == null -> stringResource(R.string.settings_pair_android_tv)
+            tvLinkState == TvLinkState.UNREACHABLE -> stringResource(R.string.settings_tv_unreachable, savedName)
+            tvLinkState == TvLinkState.PIN_REJECTED -> stringResource(R.string.settings_tv_pair_again, savedName)
+            tvLinkState == TvLinkState.NONE -> stringResource(R.string.settings_pair_android_tv)
+            else -> stringResource(R.string.settings_tv_connecting, savedName)
+        }
     }
 
     LazyColumn(
@@ -861,6 +877,43 @@ private fun ChoicePill(
     }
 }
 
+/** The saved TV while it is not connected: what the phone is doing about it, Try again and Forget. */
+@Composable
+private fun SavedTvCard(name: String, state: TvLinkState, onRetry: () -> Unit, onForget: () -> Unit) {
+    SectionCard(stringResource(R.string.settings_saved_tv)) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(Icons.Default.Cast, contentDescription = null, tint = TextMuted, modifier = Modifier.size(28.dp))
+            Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f)) {
+                Text(name, color = TextPrimary, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+                Text(
+                    stringResource(
+                        when (state) {
+                            TvLinkState.UNREACHABLE -> R.string.settings_saved_tv_unreachable
+                            TvLinkState.PIN_REJECTED -> R.string.settings_saved_tv_pin_changed
+                            else -> R.string.settings_saved_tv_connecting
+                        }
+                    ),
+                    color = if (state == TvLinkState.PIN_REJECTED) AppGold else TextSecondary,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp
+                )
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            if (state != TvLinkState.PIN_REJECTED) {
+                OutlinedButton(onClick = onRetry, modifier = Modifier.focusOutline(ButtonDefaults.outlinedShape)) {
+                    Text(stringResource(R.string.settings_try_again), color = TextPrimary)
+                }
+            }
+            OutlinedButton(onClick = onForget, modifier = Modifier.focusOutline(ButtonDefaults.outlinedShape)) {
+                Text(stringResource(R.string.settings_forget_tv), color = MoviepireRed)
+            }
+        }
+    }
+}
+
 @Composable
 private fun ConnectDeviceSubScreen(
     isTv: Boolean,
@@ -870,12 +923,16 @@ private fun ConnectDeviceSubScreen(
     tvConnectedClients: Int,
     discoveredTvs: List<DiscoveredTv>,
     pairedTvName: String?,
+    /** The saved TV's name while it is not connected, or null when none is saved. */
+    savedTvName: String?,
+    tvLinkState: TvLinkState,
     pairingError: String?,
     onBack: () -> Unit,
     onRefreshTvs: () -> Unit,
     onStopTvDiscovery: () -> Unit,
     onPairTv: (host: String, port: Int, pin: String) -> Unit,
     onDisconnectTv: () -> Unit,
+    onRetryTv: () -> Unit,
     onDisconnectAllPhones: () -> Unit
 ) {
     val context = LocalContext.current
@@ -924,12 +981,16 @@ private fun ConnectDeviceSubScreen(
                                         Text(stringResource(R.string.settings_video_on_tv_only), color = AppSuccess, fontSize = 12.sp)
                                     }
                                 }
-                                OutlinedButton(onClick = onDisconnectTv) {
-                                    Text(stringResource(R.string.settings_disconnect), color = MoviepireRed)
+                                OutlinedButton(onClick = onDisconnectTv, modifier = Modifier.focusOutline(ButtonDefaults.outlinedShape)) {
+                                    Text(stringResource(R.string.settings_forget_tv), color = MoviepireRed)
                                 }
                             }
                         }
                     } else {
+                        if (!savedTvName.isNullOrBlank()) {
+                            SavedTvCard(name = savedTvName, state = tvLinkState, onRetry = onRetryTv, onForget = onDisconnectTv)
+                            Spacer(Modifier.height(14.dp))
+                        }
                         SectionCard(stringResource(R.string.settings_available_tvs)) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),

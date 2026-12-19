@@ -43,6 +43,9 @@ class TvRemoteServer(private val context: Context) {
 
     companion object {
         const val SERVICE_TYPE = "_moviepire._tcp."
+        const val SERVICE_NAME_PREFIX = "MoviepireTV-"
+        /** The TXT record that carries the TV's id, so a phone finds it after its address changes. */
+        const val TXT_ID = "id"
         const val DEFAULT_PORT = 8765
         private const val SESSION_CLOSE_TIMEOUT_MS = 300L
     }
@@ -55,11 +58,15 @@ class TvRemoteServer(private val context: Context) {
     private val sessions = CopyOnWriteArraySet<WebSocketSession>()
     private val pairingGuard = PairingGuard()
 
-    val pairingPin: String = run {
-        val prefs = context.getSharedPreferences("mixflix_tv_prefs", Context.MODE_PRIVATE)
-        prefs.getString("pairing_pin", null) ?: Random.nextInt(100000, 999999).toString().also {
-            prefs.edit().putString("pairing_pin", it).apply()
-        }
+    private val prefs = context.getSharedPreferences("mixflix_tv_prefs", Context.MODE_PRIVATE)
+
+    val pairingPin: String = prefs.getString("pairing_pin", null) ?: Random.nextInt(100000, 999999).toString().also {
+        prefs.edit().putString("pairing_pin", it).apply()
+    }
+
+    /** This TV's own id. A phone keeps it, and finds the TV by it when the router gives the TV a new address. */
+    val tvId: String = prefs.getString("tv_id", null) ?: java.util.UUID.randomUUID().toString().also {
+        prefs.edit().putString("tv_id", it).apply()
     }
     val tvDisplayName: String = "${Build.MANUFACTURER} ${Build.MODEL}".trim()
 
@@ -116,6 +123,7 @@ class TvRemoteServer(private val context: Context) {
                                                     RemoteResponse(
                                                         type = "PAIR_OK",
                                                         tvName = tvDisplayName,
+                                                        tvId = tvId,
                                                         message = context.getString(R.string.pair_ok, tvDisplayName)
                                                     )
                                                 )
@@ -223,9 +231,10 @@ class TvRemoteServer(private val context: Context) {
             val manager = context.getSystemService(Context.NSD_SERVICE) as NsdManager
             nsdManager = manager
             val serviceInfo = NsdServiceInfo().apply {
-                serviceName = "MoviepireTV-$tvDisplayName"
+                serviceName = "$SERVICE_NAME_PREFIX$tvDisplayName"
                 serviceType = SERVICE_TYPE
                 port = DEFAULT_PORT
+                setAttribute(TXT_ID, tvId)
             }
             val listener = object : NsdManager.RegistrationListener {
                 override fun onServiceRegistered(info: NsdServiceInfo) {}

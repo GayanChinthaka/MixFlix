@@ -32,6 +32,8 @@ data class UserSettings(
     val savedTvPort: Int = 8765,
     val savedTvPin: String = "",
     val savedTvName: String = "",
+    /** The saved TV's own id, to find it when its address changes. Empty for a TV app before 5.3. */
+    val savedTvId: String = "",
     /** How the player orders servers. */
     val serverMode: ServerMode = ServerMode.BEST,
     /** The server the viewer chose to play first, used when [serverMode] is [ServerMode.MANUAL]. */
@@ -52,6 +54,7 @@ class AppSettingsRepository(private val context: Context) {
         val SAVED_TV_PORT = intPreferencesKey("saved_tv_port")
         val SAVED_TV_PIN = stringPreferencesKey("saved_tv_pin")
         val SAVED_TV_NAME = stringPreferencesKey("saved_tv_name")
+        val SAVED_TV_ID = stringPreferencesKey("saved_tv_id")
         val SERVER_MODE = stringPreferencesKey("server_mode")
         val MANUAL_SERVER = stringPreferencesKey("manual_server")
     }
@@ -74,6 +77,7 @@ class AppSettingsRepository(private val context: Context) {
             savedTvPort = prefs[Keys.SAVED_TV_PORT] ?: 8765,
             savedTvPin = prefs[Keys.SAVED_TV_PIN] ?: "",
             savedTvName = prefs[Keys.SAVED_TV_NAME] ?: "",
+            savedTvId = prefs[Keys.SAVED_TV_ID] ?: "",
             serverMode = prefs[Keys.SERVER_MODE]
                 ?.let { name -> ServerMode.entries.firstOrNull { it.name == name } }
                 ?: ServerMode.BEST,
@@ -97,12 +101,13 @@ class AppSettingsRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.TIMEOUT_ACTION] = action.name }
     }
 
-    suspend fun savePairedTv(host: String, port: Int, pin: String, name: String) {
+    suspend fun savePairedTv(host: String, port: Int, pin: String, name: String, tvId: String?) {
         context.dataStore.edit {
             it[Keys.SAVED_TV_HOST] = host
             it[Keys.SAVED_TV_PORT] = port
             it[Keys.SAVED_TV_PIN] = pin
             it[Keys.SAVED_TV_NAME] = name
+            if (tvId.isNullOrBlank()) it.remove(Keys.SAVED_TV_ID) else it[Keys.SAVED_TV_ID] = tvId
         }
     }
 
@@ -112,6 +117,7 @@ class AppSettingsRepository(private val context: Context) {
             it.remove(Keys.SAVED_TV_PORT)
             it.remove(Keys.SAVED_TV_PIN)
             it.remove(Keys.SAVED_TV_NAME)
+            it.remove(Keys.SAVED_TV_ID)
         }
     }
 
