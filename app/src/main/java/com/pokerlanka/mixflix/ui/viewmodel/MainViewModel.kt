@@ -943,9 +943,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     /** Plays [serverId] first from now on. */
     fun chooseServer(serverId: String) = viewModelScope.launch { settingsRepo.chooseServer(serverId) }
 
-    /** A result from the server test in Settings: the time to find the video, or null when none was found. */
-    fun recordServerTest(serverId: String, foundAfterMs: Long?) = viewModelScope.launch {
+    /**
+     * A result from the server test in Settings: the time to find the video, or null when none
+     * was found, and how fast the video downloaded, when that was measured.
+     */
+    fun recordServerTest(serverId: String, foundAfterMs: Long?, kbps: Long?) = viewModelScope.launch {
         if (foundAfterMs != null) serverRepo.recordSuccess(serverId, foundAfterMs) else serverRepo.recordFailure(serverId)
+        if (kbps != null) serverRepo.recordSpeed(serverId, kbps)
     }
 
     fun clearServerStats() = viewModelScope.launch { serverRepo.clearStats() }

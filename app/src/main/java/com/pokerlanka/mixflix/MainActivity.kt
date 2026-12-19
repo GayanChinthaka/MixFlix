@@ -721,7 +721,7 @@ private fun MoviepireRoot(
                     serverStats = serverStats,
                     onSetServerMode = { viewModel.setServerMode(it) },
                     onChooseServer = { viewModel.chooseServer(it) },
-                    onServerTestResult = { id, ms -> viewModel.recordServerTest(id, ms) },
+                    onServerTestResult = { id, ms, kbps -> viewModel.recordServerTest(id, ms, kbps) },
                     onClearServerStats = { viewModel.clearServerStats() },
                     onSetDefaultQuality = { viewModel.setDefaultQuality(it) },
                     onSetDefaultSubtitleLang = { viewModel.setDefaultSubtitleLang(it) },

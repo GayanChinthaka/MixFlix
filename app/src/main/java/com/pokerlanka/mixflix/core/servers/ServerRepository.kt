@@ -78,6 +78,10 @@ class ServerRepository(private val context: Context) {
     suspend fun recordFailure(serverId: String) =
         updateStats(serverId) { it.afterFailure(System.currentTimeMillis()) }
 
+    /** How fast the server's video downloaded in the server test, in kilobits a second. */
+    suspend fun recordSpeed(serverId: String, kbps: Long) =
+        updateStats(serverId) { it.afterSpeed(kbps) }
+
     suspend fun clearStats() = statsLock.withLock {
         _stats.value = emptyMap()
         withContext(Dispatchers.IO) { statsFile.delete() }

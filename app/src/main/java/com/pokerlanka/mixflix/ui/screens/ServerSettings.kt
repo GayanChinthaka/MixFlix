@@ -4,7 +4,10 @@ import com.pokerlanka.mixflix.ui.components.focusOutline
 import android.os.SystemClock
 import android.webkit.WebView
 import android.widget.FrameLayout
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -50,6 +53,8 @@ import com.pokerlanka.mixflix.core.network.ConnectivityCheck
 import com.pokerlanka.mixflix.core.player.SnifferHandle
 import com.pokerlanka.mixflix.core.player.StreamKind
 import com.pokerlanka.mixflix.core.player.StreamProbe
+import com.pokerlanka.mixflix.core.player.StreamSpeed
+import com.pokerlanka.mixflix.core.servers.ServerHealth
 import com.pokerlanka.mixflix.core.player.configureAdBlockedSnifferWebView
 import com.pokerlanka.mixflix.core.servers.ServerList
 import com.pokerlanka.mixflix.core.servers.ServerMode
@@ -59,6 +64,7 @@ import com.pokerlanka.mixflix.core.servers.StreamServer
 import com.pokerlanka.mixflix.core.settings.UserSettings
 import com.pokerlanka.mixflix.core.util.AppLog
 import com.pokerlanka.mixflix.ui.theme.AppGold
+import com.pokerlanka.mixflix.ui.theme.AppInfo
 import com.pokerlanka.mixflix.ui.theme.AppSuccess
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
 import com.pokerlanka.mixflix.ui.theme.TextMuted
@@ -81,6 +87,9 @@ private fun partOf(job: String) = job.substringAfter('|')
 
 /** How long the test gives each server to find the video. */
 private const val TEST_TIMEOUT_MS = 20_000L
+
+/** One try in this run: the time to find the video (null: none found), and how fast it downloaded. */
+private data class TestTry(val foundAfterMs: Long?, val kbps: Long? = null)
 
 /** The short line under Settings > Servers on the main Settings page. */
 @Composable
@@ -106,7 +115,7 @@ internal fun ServersSettingsSubScreen(
     onBack: () -> Unit,
     onSetMode: (ServerMode) -> Unit,
     onChooseServer: (String) -> Unit,
-    onTestResult: (serverId: String, foundAfterMs: Long?) -> Unit,
+    onTestResult: (serverId: String, foundAfterMs: Long?, kbps: Long?) -> Unit,
     onClearStats: () -> Unit
 ) {
     val servers = serverList.servers
@@ -115,12 +124,18 @@ internal fun ServersSettingsSubScreen(
     }
     val now = System.currentTimeMillis()
 
-    // The server test, by job (see [testJob]): waiting, loading now, and what each found in this run.
+    // The server test, by job (see [testJob]): waiting, loading now, video found and its speed
+    // being measured, and what each found in this run.
     var testing by remember { mutableStateOf(false) }
     val waiting = remember { mutableStateListOf<String>() }
     val running = remember { mutableStateListOf<String>() }
+    val measuring = remember { mutableStateListOf<String>() }
     val startedAt = remember { mutableStateMapOf<String, Long>() }
-    val results = remember { mutableStateMapOf<String, Long?>() }
+    val results = remember { mutableStateMapOf<String, TestTry>() }
+    // The list keeps its order while a test runs, so rows do not jump under the remote's
+    // selection; it sorts again when the test ends.
+    var orderDuringTest by remember { mutableStateOf<List<StreamServer>?>(null) }
+    val shown = orderDuringTest ?: ordered
     val latestOnTestResult by rememberUpdatedState(onTestResult)
     val parallel = if (isTv) 2 else 3
     val scope = rememberCoroutineScope()
@@ -128,14 +143,22 @@ internal fun ServersSettingsSubScreen(
     // The last run stopped because the internet was down; nothing from it was recorded.
     var stoppedOffline by remember { mutableStateOf(false) }
 
-    fun finish(job: String, foundAfterMs: Long?) {
-        if (!running.remove(job)) return
-        results[job] = foundAfterMs
+    fun finish(job: String, foundAfterMs: Long?, kbps: Long? = null) {
+        if (!running.remove(job) && !measuring.remove(job)) return
+        results[job] = TestTry(foundAfterMs, kbps)
         AppLog.i(
             "Server test: ${serverOf(job)} ${partOf(job)} " +
-                (foundAfterMs?.let { "found the video in $it ms" } ?: "found no video")
+                (foundAfterMs?.let { "found the video in $it ms" } ?: "found no video") +
+                (kbps?.let { ", video at $it kbit/s" } ?: "")
         )
-        latestOnTestResult(serverOf(job), foundAfterMs)
+        latestOnTestResult(serverOf(job), foundAfterMs, kbps)
+    }
+
+    fun stopTest() {
+        waiting.clear()
+        running.clear()
+        measuring.clear()
+        testing = false
     }
 
     /**
@@ -149,16 +172,19 @@ internal fun ServersSettingsSubScreen(
                 finish(job, null)
             } else {
                 AppLog.w("Server test stopped: no internet ($reason)")
-                waiting.clear()
-                running.clear()
-                testing = false
+                stopTest()
                 stoppedOffline = true
             }
         }
     }
 
-    /** A server gave an address: it counts only if the address starts like a playlist or a video file. */
+    /**
+     * A server gave an address: it counts only if the address starts like a playlist or a video
+     * file. Its page closes, and the video's speed is measured. The time limit no longer applies.
+     */
     fun checkFound(job: String, stream: com.pokerlanka.mixflix.core.model.StreamResult, foundAfterMs: Long) {
+        if (!running.remove(job)) return
+        measuring.add(job)
         scope.launch {
             val probe = StreamProbe.probe(stream)
             if (probe.kind == StreamKind.OTHER) {
@@ -166,22 +192,28 @@ internal fun ServersSettingsSubScreen(
                     "Server test: ${serverOf(job)} ${partOf(job)} gave an address that is not a video (HTTP ${probe.status}, " +
                         "${probe.contentType}, \"${probe.start}\"): ${stream.streamUrl.take(120)}"
                 )
+                finish(job, null)
+                return@launch
             }
-            finish(job, foundAfterMs.takeIf { probe.kind != StreamKind.OTHER })
+            val kbps = StreamSpeed.measureKbps(stream, probe.kind)
+            finish(job, foundAfterMs, kbps)
         }
     }
 
-    LaunchedEffect(testing, running.size, waiting.size) {
+    LaunchedEffect(testing, running.size, waiting.size, measuring.size) {
         if (!testing) return@LaunchedEffect
         while (running.size < parallel && waiting.isNotEmpty()) {
             val id = waiting.removeAt(0)
             startedAt[id] = SystemClock.elapsedRealtime()
             running.add(id)
         }
-        if (running.isEmpty() && waiting.isEmpty()) {
+        if (running.isEmpty() && waiting.isEmpty() && measuring.isEmpty()) {
             testing = false
-            AppLog.i("Server test done: ${results.count { it.value != null }} of ${results.size} tries found the video")
+            AppLog.i("Server test done: ${results.count { it.value.foundAfterMs != null }} of ${results.size} tries found the video")
         }
+    }
+    LaunchedEffect(testing) {
+        if (!testing) orderDuringTest = null
     }
 
     SubScreenScaffold(title = stringResource(R.string.settings_section_servers), onBack = onBack) {
@@ -265,16 +297,15 @@ internal fun ServersSettingsSubScreen(
                         if (testing) {
                             val done = results.size
                             Text(
-                                stringResource(R.string.settings_server_test_running, done, done + running.size + waiting.size),
+                                stringResource(R.string.settings_server_test_running, done, done + running.size + measuring.size + waiting.size),
                                 color = TextSecondary,
                                 fontSize = 14.sp
                             )
                             Spacer(Modifier.height(8.dp))
-                            OutlinedButton(onClick = {
-                                waiting.clear()
-                                running.clear()
-                                testing = false
-                            }) {
+                            OutlinedButton(
+                                onClick = { stopTest() },
+                                modifier = Modifier.focusOutline(ButtonDefaults.outlinedShape)
+                            ) {
                                 Text(stringResource(R.string.settings_server_test_stop), color = TextPrimary)
                             }
                         } else {
@@ -284,7 +315,14 @@ internal fun ServersSettingsSubScreen(
                                         stoppedOffline = false
                                         results.clear()
                                         waiting.clear()
-                                        waiting.addAll(ordered.flatMap { listOf(testJob(it.id, FILM), testJob(it.id, EPISODE)) })
+                                        orderDuringTest = ordered
+                                        // A server without a template for films or series is not tried on them.
+                                        waiting.addAll(ordered.flatMap { server ->
+                                            listOfNotNull(
+                                                testJob(server.id, FILM).takeIf { server.supports(MediaType.MOVIE) },
+                                                testJob(server.id, EPISODE).takeIf { server.supports(MediaType.TV) }
+                                            )
+                                        })
                                         testing = true
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
@@ -292,11 +330,26 @@ internal fun ServersSettingsSubScreen(
                                 ) {
                                     Text(stringResource(R.string.settings_server_test_start))
                                 }
-                                OutlinedButton(onClick = {
-                                    results.clear()
-                                    onClearStats()
-                                }) {
+                                OutlinedButton(
+                                    onClick = {
+                                        results.clear()
+                                        onClearStats()
+                                    },
+                                    modifier = Modifier.focusOutline(ButtonDefaults.outlinedShape)
+                                ) {
                                     Text(stringResource(R.string.settings_server_clear), color = TextPrimary)
+                                }
+                            }
+                            // The servers to pick from now, from all tries on this device.
+                            val fastest = ServerHealth.fastest(servers, stats, now)
+                            val reliable = ServerHealth.mostReliable(servers, stats, now)
+                            if (fastest != null || reliable != null) {
+                                Spacer(Modifier.height(10.dp))
+                                fastest?.let {
+                                    Text(stringResource(R.string.settings_server_best_fastest, it.name), color = AppSuccess, fontSize = 13.sp)
+                                }
+                                reliable?.let {
+                                    Text(stringResource(R.string.settings_server_best_reliable, it.name), color = AppSuccess, fontSize = 13.sp)
                                 }
                             }
                         }
@@ -311,15 +364,22 @@ internal fun ServersSettingsSubScreen(
                             lineHeight = 16.sp
                         )
                         Spacer(Modifier.height(6.dp))
-                        ordered.forEach { server ->
+                        val fastestId = ServerHealth.fastest(servers, stats, now)?.id
+                        val reliableId = ServerHealth.mostReliable(servers, stats, now)?.id
+                        shown.forEach { server ->
                             val s = stats[server.id]
                             val chosen = settings.serverMode == ServerMode.MANUAL && settings.manualServerId == server.id
-                            val testLine = testLine(server.id, running, waiting, results)
+                            val testLine = testLine(server.id, running, measuring, waiting, results)
                             OptionRow(
                                 selected = chosen,
                                 title = server.name,
                                 description = statsLine(s, now),
                                 extra = testLine,
+                                badges = healthBadges(
+                                    ServerHealth.of(s, now),
+                                    fastest = server.id == fastestId,
+                                    reliable = server.id == reliableId
+                                ),
                                 onClick = { onChooseServer(server.id) }
                             )
                         }
@@ -335,21 +395,31 @@ internal fun ServersSettingsSubScreen(
 private fun testLine(
     serverId: String,
     running: List<String>,
+    measuring: List<String>,
     waiting: List<String>,
-    results: Map<String, Long?>
+    results: Map<String, TestTry>
 ): Pair<String, Color>? {
     val jobs = listOf(testJob(serverId, FILM), testJob(serverId, EPISODE))
-    if (jobs.none { it in running || it in waiting || it in results }) return null
+    if (jobs.none { it in running || it in measuring || it in waiting || it in results }) return null
     if (jobs.all { it in waiting }) return stringResource(R.string.settings_server_test_waiting) to TextMuted
     val noVideo = stringResource(R.string.settings_server_test_none)
+    val measuringText = stringResource(R.string.settings_server_test_measuring)
     val parts = jobs.map { job ->
+        val result = results[job]
         when {
-            job in results -> results[job]?.let { stringResource(R.string.settings_server_test_seconds, seconds(it)) } ?: noVideo
-            else -> "…"
+            result != null -> when {
+                result.foundAfterMs == null -> noVideo
+                result.kbps == null -> stringResource(R.string.settings_server_test_seconds, seconds(result.foundAfterMs))
+                else -> stringResource(R.string.settings_server_test_seconds_speed, seconds(result.foundAfterMs), mbps(result.kbps))
+            }
+            job in measuring -> measuringText
+            job in running || job in waiting -> "…"
+            // Not tried: the server has no template for this kind of title.
+            else -> "–"
         }
     }
     val color = when {
-        jobs.any { results[it] != null } -> AppSuccess
+        jobs.any { results[it]?.foundAfterMs != null } -> AppSuccess
         jobs.all { it in results } -> AppGold
         else -> TextSecondary
     }
@@ -361,10 +431,30 @@ private fun statsLine(s: ServerStats?, now: Long): String = when {
     s == null || s.attempts == 0 -> stringResource(R.string.settings_server_untried)
     s.isResting(now) -> stringResource(R.string.settings_server_resting, s.failuresInRow)
     s.successes == 0 -> stringResource(R.string.settings_server_stats_none, s.attempts)
+    s.averageKbps > 0 -> stringResource(
+        R.string.settings_server_stats_speed, s.successes, s.attempts, seconds(s.averageMs), mbps(s.averageKbps)
+    )
     else -> stringResource(R.string.settings_server_stats, s.successes, s.attempts, seconds(s.averageMs))
 }
 
+/** The label for a server's health, and Fastest or Most reliable when it is that one. */
+@Composable
+private fun healthBadges(health: ServerHealth, fastest: Boolean, reliable: Boolean): List<Pair<String, Color>> =
+    listOfNotNull(
+        when (health) {
+            ServerHealth.GOOD -> stringResource(R.string.settings_server_health_good) to AppSuccess
+            ServerHealth.SLOW -> stringResource(R.string.settings_server_health_slow) to AppGold
+            ServerHealth.UNRELIABLE -> stringResource(R.string.settings_server_health_unreliable) to AppGold
+            ServerHealth.DOWN -> stringResource(R.string.settings_server_health_down) to MoviepireRed
+            ServerHealth.UNTESTED -> stringResource(R.string.settings_server_health_untested) to TextMuted
+        },
+        (stringResource(R.string.settings_server_tag_fastest) to AppInfo).takeIf { fastest },
+        (stringResource(R.string.settings_server_tag_reliable) to AppInfo).takeIf { reliable }
+    )
+
 private fun seconds(ms: Long): String = String.format(Locale.getDefault(), "%.1f", ms / 1000.0)
+
+private fun mbps(kbps: Long): String = String.format(Locale.getDefault(), "%.1f", kbps / 1000.0)
 
 @Composable
 private fun OptionRow(
@@ -372,25 +462,48 @@ private fun OptionRow(
     title: String,
     description: String,
     extra: Pair<String, Color>? = null,
+    badges: List<Pair<String, Color>> = emptyList(),
     onClick: () -> Unit
 ) {
+    // One focus stop per row for the remote: the radio button only shows the state.
+    val shape = RoundedCornerShape(10.dp)
     Row(
         modifier = Modifier
             .fillMaxWidth()
+            .focusOutline(shape)
+            .clip(shape)
             .clickable(onClick = onClick)
             .padding(vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         RadioButton(
             selected = selected,
-            onClick = onClick,
-            colors = RadioButtonDefaults.colors(selectedColor = MoviepireRed)
+            onClick = null,
+            colors = RadioButtonDefaults.colors(selectedColor = MoviepireRed),
+            modifier = Modifier.padding(12.dp)
         )
-        Spacer(Modifier.width(8.dp))
+        Spacer(Modifier.width(4.dp))
         Column {
-            Text(title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Text(title, color = TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                badges.forEach { (label, color) -> Badge(label, color) }
+            }
             Text(description, color = TextMuted, fontSize = 12.sp, lineHeight = 16.sp)
             if (extra != null) Text(extra.first, color = extra.second, fontSize = 12.sp)
         }
     }
+}
+
+/** A small coloured label next to a server's name. */
+@Composable
+private fun Badge(label: String, color: Color) {
+    Text(
+        label,
+        color = color,
+        fontSize = 11.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .border(1.dp, color.copy(alpha = 0.7f), RoundedCornerShape(50))
+            .padding(horizontal = 7.dp, vertical = 1.dp)
+    )
 }

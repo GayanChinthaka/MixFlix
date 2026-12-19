@@ -189,7 +189,7 @@ fun SettingsScreen(
     serverStats: Map<String, ServerStats>,
     onSetServerMode: (ServerMode) -> Unit,
     onChooseServer: (String) -> Unit,
-    onServerTestResult: (serverId: String, foundAfterMs: Long?) -> Unit,
+    onServerTestResult: (serverId: String, foundAfterMs: Long?, kbps: Long?) -> Unit,
     onClearServerStats: () -> Unit,
     onSetDefaultQuality: (Int) -> Unit,
     onSetDefaultSubtitleLang: (String) -> Unit,

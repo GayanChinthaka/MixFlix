@@ -57,7 +57,7 @@
     <string name="settings_server_mode_manual_desc">The server you tap in the list goes first, then the best available</string>
     <string name="settings_server_mode_manual_summary">%1$s first</string>
     <string name="settings_server_test_title">Test servers</string>
-    <string name="settings_server_test_desc">Loads one film and one TV episode on every server to see which work best on your internet. It takes a few minutes; keep this screen open.</string>
+    <string name="settings_server_test_desc">Loads one film and one TV episode on every server, and measures how fast each video downloads, to see which work best on your internet. It takes a few minutes; keep this screen open.</string>
     <string name="settings_server_test_start">Test all servers</string>
     <string name="settings_server_test_stop">Stop</string>
     <string name="settings_server_test_offline">The test stopped: no internet connection. Nothing was recorded. Try again when the internet works.</string>
@@ -66,11 +66,23 @@
     <string name="settings_server_test_result">Film: %1$s · Episode: %2$s</string>
     <string name="settings_server_test_seconds">%1$s s</string>
     <string name="settings_server_test_none">no video</string>
+    <string name="settings_server_test_seconds_speed">%1$s s, %2$s Mbps</string>
+    <string name="settings_server_test_measuring">measuring speed…</string>
+    <string name="settings_server_best_fastest">Fastest: %1$s</string>
+    <string name="settings_server_best_reliable">Most reliable: %1$s</string>
+    <string name="settings_server_health_good">Good</string>
+    <string name="settings_server_health_slow">Slow</string>
+    <string name="settings_server_health_unreliable">Unreliable</string>
+    <string name="settings_server_health_down">Not working</string>
+    <string name="settings_server_health_untested">Not tested</string>
+    <string name="settings_server_tag_fastest">Fastest</string>
+    <string name="settings_server_tag_reliable">Most reliable</string>
     <string name="settings_server_clear">Clear results</string>
     <string name="settings_server_list_title">Servers in the order they are tried</string>
     <string name="settings_server_list_desc">Tap a server to always try it first. Server list version %1$d, %2$d servers.</string>
     <string name="settings_server_untried">Not tried yet</string>
     <string name="settings_server_stats">Worked %1$d of %2$d times, %3$s s on average</string>
+    <string name="settings_server_stats_speed">Worked %1$d of %2$d times, %3$s s on average, video at %4$s Mbps</string>
     <string name="settings_server_stats_none">Found no video in %1$d tries</string>
     <string name="settings_server_resting">Tried last for now: failed %1$d times in a row</string>
 
