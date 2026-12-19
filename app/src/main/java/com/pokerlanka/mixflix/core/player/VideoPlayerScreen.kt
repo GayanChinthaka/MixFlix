@@ -4,7 +4,6 @@ import android.os.SystemClock
 import com.pokerlanka.mixflix.core.servers.PlayerServer
 import android.app.Activity
 import android.content.pm.ActivityInfo
-import android.net.Uri
 import android.util.TypedValue
 import android.view.KeyEvent
 import android.view.ViewGroup
@@ -134,7 +133,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
 import androidx.media3.common.MediaItem as Media3Item
-import androidx.media3.common.MimeTypes
 import androidx.media3.common.PlaybackException
 import androidx.media3.common.Player
 import androidx.media3.common.TrackSelectionOverride
@@ -142,11 +140,14 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.common.text.Cue
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import androidx.media3.ui.SubtitleView
+import androidx.core.text.HtmlCompat
 import androidx.compose.ui.input.InputMode
 import androidx.compose.ui.platform.LocalInputModeManager
 import com.pokerlanka.mixflix.core.model.StreamResult
@@ -164,7 +165,6 @@ import kotlinx.coroutines.flow.SharedFlow
 private const val PROGRESS_SAVE_INTERVAL_MS = 10_000L
 private const val INFO_PANEL_TIMEOUT_MS = 8_000L
 private const val GESTURE_INDICATOR_MS = 700L
-private const val SUBTITLE_ATTACH_TIMEOUT_MS = 15_000L
 private const val SUBTITLE_DELAY_STEP_MS = 500L
 private const val SUBTITLE_NOTICE_MS = 3_000L
 
@@ -270,9 +270,13 @@ fun VideoPlayerScreen(
 
     var qualityOptions by remember { mutableStateOf<List<VideoQualityOption>>(emptyList()) }
     var selectedQualityHeight by remember { mutableIntStateOf(defaultQualityHeight) }
+    // Subtitles inside the video stream, and the one of them the player shows (-1: none).
     var subtitleOptions by remember { mutableStateOf<List<SubtitleTrackOption>>(emptyList()) }
     var selectedSubtitleIdx by remember { mutableIntStateOf(-1) }
+    // True once the player has listed this stream's tracks and the default quality is set.
     var appliedDefaultTracks by remember { mutableStateOf(false) }
+    // The viewer chose a subtitle (or Off), or the default one was turned on: no default now.
+    var subtitleChoiceMade by remember { mutableStateOf(false) }
     // The unlisted subtitles last written to the log, so the same list is written once.
     var loggedUnlistedSubtitles by remember { mutableStateOf("") }
     var localSubtitles by remember { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
@@ -484,11 +488,6 @@ fun VideoPlayerScreen(
         if (streamResult != null) serverStatuses[selectedServerIndex] = ServerStatus.WORKED
     }
 
-    // Subtitles attached to the prepared media. Subtitles that arrive after playback starts
-    // are only attached when the user picks one, so playback is not restarted on its own.
-    var attachedSubtitles by remember { mutableStateOf<List<SubtitleTrack>>(emptyList()) }
-    // Label of a just-attached subtitle, selected once the player reports its tracks.
-    var pendingSubtitleLabel by remember { mutableStateOf<String?>(null) }
     // A short message after a subtitle is picked: on, or failed. Shown for a few seconds.
     var subtitleNotice by remember { mutableStateOf<SubtitleNotice?>(null) }
     var subtitleNoticeNonce by remember { mutableIntStateOf(0) }
@@ -497,9 +496,19 @@ fun VideoPlayerScreen(
         subtitleNoticeNonce++
     }
 
-    // True once the prepared video has actually played. Until then, re-preparing to add
-    // subtitles costs nothing the viewer can see.
-    var hasStartedPlaying by remember { mutableStateOf(false) }
+    // Subtitles the app found or the viewer picked (not inside the video stream). The app shows
+    // these itself, over the video. Attaching one to the player reloaded the whole video, so
+    // the picture stopped each time a subtitle was added, translated or retimed.
+    val appSubtitles = (localSubtitles + onlineSubtitles + streamResult?.subtitles.orEmpty())
+        .distinctBy { it.url }
+        .filter { SubtitleLanguages.isShown(it.language, it.label) }
+    // The app subtitle on screen (the original, not an adjusted copy), and its lines.
+    var chosenAppSubtitle by remember { mutableStateOf<SubtitleTrack?>(null) }
+    var appSubtitleCues by remember { mutableStateOf<List<SubtitleCue>>(emptyList()) }
+    var isLoadingAppSubtitle by remember { mutableStateOf(false) }
+    // Only the latest load may change what is shown.
+    var appSubtitleLoadToken by remember { mutableIntStateOf(0) }
+    val appSubtitleOptions = (appSubtitles + listOfNotNull(chosenAppSubtitle)).distinctBy { it.url }
 
     // Retimed or translated copies of subtitles, keyed by the original subtitle's address.
     val subtitleAdjuster = remember {
@@ -507,8 +516,6 @@ fun VideoPlayerScreen(
         SubtitleAdjuster(context)
     }
     var adjustedSubtitles by remember { mutableStateOf<Map<String, SubtitleTrack>>(emptyMap()) }
-    // The other way round: an adjusted copy's address to the original subtitle.
-    var adjustedOriginals by remember { mutableStateOf<Map<String, SubtitleTrack>>(emptyMap()) }
     var subtitleAdjustments by remember { mutableStateOf<Map<String, SubtitleAdjustment>>(emptyMap()) }
     var isAdjustingSubtitle by remember { mutableStateOf(false) }
     var showSubtitleOptions by remember { mutableStateOf(false) }
@@ -542,48 +549,114 @@ fun VideoPlayerScreen(
         }
     }
 
-    /** The original of an attached subtitle: itself, unless it is an adjusted copy. */
-    fun originalOf(track: SubtitleTrack): SubtitleTrack = adjustedOriginals[track.url] ?: track
+    // Read by the player listener, which is created once and would otherwise see the first list.
+    val latestAppSubtitleOptions by rememberUpdatedState(appSubtitleOptions)
 
-    fun isAttached(url: String): Boolean =
-        attachedSubtitles.any { it.url == url } || adjustedSubtitles[url]?.let { copy -> attachedSubtitles.any { it.url == copy.url } } == true
+    /** Takes the app's subtitle off the screen; a load still running is then ignored. */
+    fun clearAppSubtitle() {
+        appSubtitleLoadToken++
+        chosenAppSubtitle = null
+        appSubtitleCues = emptyList()
+        isLoadingAppSubtitle = false
+    }
 
-    fun prepareStream(stream: StreamResult, subtitles: List<SubtitleTrack>, startAtMs: Long, play: Boolean) {
-        AppLog.i("Preparing video with ${subtitles.size} subtitles at ${startAtMs / 1000}s")
+    /** Turns off the subtitles inside the video stream. */
+    fun turnStreamSubtitlesOff() {
+        selectedSubtitleIdx = -1
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
+            .build()
+    }
+
+    /**
+     * Shows [original], or its adjusted copy, over the video in place of any other subtitle.
+     * The video keeps playing while the file loads. A change to the same subtitle (a
+     * translation or new timing) keeps the old lines on screen until the new ones are ready.
+     */
+    fun showAppSubtitle(original: SubtitleTrack, announce: Boolean) {
+        if (selectedSubtitleIdx >= 0) turnStreamSubtitlesOff()
+        if (chosenAppSubtitle?.url != original.url) appSubtitleCues = emptyList()
+        chosenAppSubtitle = original
+        val token = ++appSubtitleLoadToken
+        val source = adjustedSubtitles[original.url] ?: original
+        // "Adding subtitle" only when the viewer asked for it, not for the default one.
+        isLoadingAppSubtitle = announce
+        coroutineScope.launch {
+            val cues = subtitleAdjuster.loadCues(source.url, preparedStream?.headers.orEmpty())
+            if (token != appSubtitleLoadToken) return@launch
+            isLoadingAppSubtitle = false
+            if (cues == null) {
+                chosenAppSubtitle = null
+                appSubtitleCues = emptyList()
+                showSubtitleNotice(SubtitleNotice(original.label, failed = true))
+            } else {
+                appSubtitleCues = cues
+                AppLog.i("Showing subtitle ${original.label}: ${cues.size} lines")
+                if (announce) showSubtitleNotice(SubtitleNotice(original.label, failed = false))
+            }
+        }
+    }
+
+    /** Shows subtitle [idx] of those inside the video stream, in place of any other. */
+    fun selectStreamSubtitle(idx: Int, announce: Boolean) {
+        val opt = subtitleOptions.getOrNull(idx) ?: return
+        val group = exoPlayer.currentTracks.groups.getOrNull(opt.groupIndex) ?: return
+        clearAppSubtitle()
+        selectedSubtitleIdx = idx
+        if (announce) showSubtitleNotice(SubtitleNotice(opt.label, failed = false))
+        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
+            .setOverrideForType(TrackSelectionOverride(group.mediaTrackGroup, opt.trackIndex))
+            .build()
+    }
+
+    /**
+     * Turns on a subtitle in the language the settings ask for, once the player has listed the
+     * stream's own subtitles: the first of those, else the first the app found. Subtitles found
+     * later are checked too, until one is on or the viewer has chosen.
+     */
+    fun applyDefaultSubtitle() {
+        if (subtitleChoiceMade || !appliedDefaultTracks || preparedStream == null) return
+        if (defaultSubtitleLang == "off") {
+            subtitleChoiceMade = true
+            turnStreamSubtitlesOff()
+            return
+        }
+        val streamOptions = subtitleOptions
+        val appOptions = latestAppSubtitleOptions
+        val idx = SubtitleLanguages.defaultIndex(
+            streamOptions.map { it.language to it.label } + appOptions.map { it.language to it.label },
+            defaultSubtitleLang
+        )
+        if (idx < 0) return
+        subtitleChoiceMade = true
+        if (idx < streamOptions.size) selectStreamSubtitle(idx, announce = false)
+        else showAppSubtitle(appOptions[idx - streamOptions.size], announce = false)
+    }
+
+    fun prepareStream(stream: StreamResult, startAtMs: Long, play: Boolean) {
+        AppLog.i("Preparing video at ${startAtMs / 1000}s")
         if (stream != preparedStream) {
-            hasStartedPlaying = false
             isBuffering = true
             qualityOptions = emptyList()
             selectedQualityHeight = defaultQualityHeight
             subtitleOptions = emptyList()
             selectedSubtitleIdx = -1
             appliedDefaultTracks = false
+            // A new episode or server: the subtitle is chosen afresh, as when the player opened.
+            subtitleChoiceMade = false
+            clearAppSubtitle()
         }
         preparedStream = stream
-        attachedSubtitles = subtitles
         val okHttpFactory = OkHttpDataSource.Factory(NetworkModule.okHttpClient)
             .setDefaultRequestProperties(stream.headers)
-        // OkHttp only reads http(s). Downloaded Sinhala subtitles are file:// and subtitles
-        // picked from the phone are content://, so let DefaultDataSource route by scheme.
+        // OkHttp only reads http(s); a downloaded video is a file:// address.
         val dataSourceFactory = DefaultDataSource.Factory(context, okHttpFactory)
-
-        val subtitleConfigs = subtitles.map { sub ->
-            val mime = when {
-                sub.url.lowercase().contains(".vtt") -> MimeTypes.TEXT_VTT
-                else -> MimeTypes.APPLICATION_SUBRIP
-            }
-            Media3Item.SubtitleConfiguration.Builder(Uri.parse(sub.url))
-                .setMimeType(mime)
-                .setLanguage(sub.language)
-                .setLabel(sub.label)
-                .build()
-        }
 
         val mediaItem = Media3Item.Builder()
             .setUri(stream.streamUrl)
             // master.txt and /playlist/ addresses are HLS too; without this they fail as files.
             .setMimeType(StreamProbe.mimeTypeFor(stream.streamUrl))
-            .setSubtitleConfigurations(subtitleConfigs)
             .build()
 
         exoPlayer.setMediaSource(
@@ -605,41 +678,29 @@ fun VideoPlayerScreen(
                 exoPlayer.stop()
                 exoPlayer.clearMediaItems()
                 preparedStream = null
-                attachedSubtitles = emptyList()
+                clearAppSubtitle()
             }
         } else {
-            val subtitles = (localSubtitles + onlineSubtitles + streamResult.subtitles).distinctBy { it.url }
-                .map { adjustedSubtitles[it.url] ?: it }
-            prepareStream(streamResult, subtitles, initialPositionMs, play = true)
+            prepareStream(streamResult, initialPositionMs, play = true)
         }
     }
 
-    // Subtitles that arrive while the video is still loading are added straight away.
-    LaunchedEffect(onlineSubtitles) {
-        val stream = preparedStream ?: return@LaunchedEffect
-        if (hasStartedPlaying) return@LaunchedEffect
-        val missing = onlineSubtitles.filter { sub -> !isAttached(sub.url) }
-        if (missing.isNotEmpty()) {
-            prepareStream(stream, (attachedSubtitles + missing).distinctBy { it.url }, initialPositionMs, play = true)
+    // Subtitles found after the video started can still be the default one.
+    LaunchedEffect(appSubtitles) {
+        applyDefaultSubtitle()
+    }
+
+    // The app's subtitle lines for the playing position, checked ten times a second.
+    var appSubtitleText by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(appSubtitleCues) {
+        appSubtitleText = null
+        val cues = appSubtitleCues
+        if (cues.isEmpty()) return@LaunchedEffect
+        while (true) {
+            appSubtitleText = cues.textAt(exoPlayer.currentPosition)
+            delay(100L)
         }
     }
-
-    /** Adds one subtitle to the playing video. This re-prepares the media once, at the current position. */
-    fun attachSubtitle(track: SubtitleTrack) {
-        val stream = preparedStream ?: return
-        pendingSubtitleLabel = track.label
-        prepareStream(
-            stream,
-            (attachedSubtitles + track).distinctBy { it.url },
-            exoPlayer.currentPosition,
-            exoPlayer.playWhenReady
-        )
-    }
-
-    // Found or loaded, but not attached to the video yet.
-    val pendingSubtitles = (localSubtitles + onlineSubtitles)
-        .distinctBy { it.url }
-        .filter { candidate -> !isAttached(candidate.url) }
 
     val localSubLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
@@ -651,7 +712,8 @@ fun VideoPlayerScreen(
                 language = "si"
             )
             localSubtitles = localSubtitles + track
-            attachSubtitle(track)
+            subtitleChoiceMade = true
+            showAppSubtitle(track, announce = true)
         }
     }
 
@@ -701,53 +763,19 @@ fun VideoPlayerScreen(
             if (unlisted.isNotEmpty()) AppLog.i("Not listing ${unlisted.size} subtitles in other languages: $unlistedText")
         }
 
-        pendingSubtitleLabel?.let { wanted ->
-            val matchIdx = sList.indexOfFirst { it.label == wanted }
-            if (matchIdx >= 0) {
-                pendingSubtitleLabel = null
-                showSubtitleNotice(SubtitleNotice(wanted, failed = false))
-                val opt = sList[matchIdx]
-                exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                    .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                    .setOverrideForType(TrackSelectionOverride(tracks.groups[opt.groupIndex].mediaTrackGroup, opt.trackIndex))
-                    .build()
-                selectedSubtitleIdx = matchIdx
-            }
-        }
-
         if (!appliedDefaultTracks && (qList.isNotEmpty() || sList.isNotEmpty())) {
             appliedDefaultTracks = true
-            val builder = exoPlayer.trackSelectionParameters.buildUpon()
-            var changed = false
-
             if (defaultQualityHeight > 0 && qList.isNotEmpty()) {
                 val match = qList.minByOrNull { kotlin.math.abs(it.height - defaultQualityHeight) }
                 if (match != null) {
                     selectedQualityHeight = match.height
-                    builder.setMaxVideoSize(match.width, match.height)
-                    changed = true
+                    exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
+                        .setMaxVideoSize(match.width, match.height)
+                        .build()
                 }
-            }
-
-            if (defaultSubtitleLang == "off") {
-                builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                selectedSubtitleIdx = -1
-                changed = true
-            } else if (sList.isNotEmpty()) {
-                val matchIdx = SubtitleLanguages.defaultIndex(sList.map { it.language to it.label }, defaultSubtitleLang)
-                if (matchIdx >= 0) {
-                    val opt = sList[matchIdx]
-                    val group = tracks.groups[opt.groupIndex].mediaTrackGroup
-                    builder.setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                    builder.setOverrideForType(TrackSelectionOverride(group, opt.trackIndex))
-                    selectedSubtitleIdx = matchIdx
-                    changed = true
-                }
-            }
-            if (changed) {
-                exoPlayer.trackSelectionParameters = builder.build()
             }
         }
+        applyDefaultSubtitle()
 
         // The stream turned on one of its own subtitles that is not listed: turn it off, as the
         // list shows nothing chosen.
@@ -769,7 +797,6 @@ fun VideoPlayerScreen(
                 isPlaying = playing
                 if (playing) {
                     isBuffering = false
-                    hasStartedPlaying = true
                 } else if (!exoPlayer.playWhenReady) {
                     // User paused: save where they stopped.
                     saveProgressNow()
@@ -832,14 +859,6 @@ fun VideoPlayerScreen(
             showControls = false
             delay(INFO_PANEL_TIMEOUT_MS)
             showInfo = false
-        }
-    }
-    // Give up waiting for a picked subtitle that never shows up in the track list.
-    LaunchedEffect(pendingSubtitleLabel) {
-        if (pendingSubtitleLabel != null) {
-            delay(SUBTITLE_ATTACH_TIMEOUT_MS)
-            pendingSubtitleLabel?.let { showSubtitleNotice(SubtitleNotice(it, failed = true)) }
-            pendingSubtitleLabel = null
         }
     }
     LaunchedEffect(subtitleNoticeNonce) {
@@ -928,8 +947,8 @@ fun VideoPlayerScreen(
         }
     }
 
-    // Online subtitles are still being searched for, or a picked one is being added.
-    val subtitlesBusy = isLoadingSubtitles || pendingSubtitleLabel != null || isAdjustingSubtitle
+    // Online subtitles are still being searched for, or a picked one is being loaded or changed.
+    val subtitlesBusy = isLoadingSubtitles || isLoadingAppSubtitle || isAdjustingSubtitle
 
     val activeError: String? = errorMessage ?: (playerError ?: allServersFailedError)?.let { stringResource(it) }
 
@@ -1103,19 +1122,7 @@ fun VideoPlayerScreen(
                     PlayerView(ctx).apply {
                         player = exoPlayer
                         useController = false
-                        subtitleView?.apply {
-                            setStyle(
-                                CaptionStyleCompat(
-                                    android.graphics.Color.WHITE,
-                                    android.graphics.Color.argb(150, 0, 0, 0),
-                                    android.graphics.Color.TRANSPARENT,
-                                    CaptionStyleCompat.EDGE_TYPE_OUTLINE,
-                                    android.graphics.Color.BLACK,
-                                    null
-                                )
-                            )
-                            setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
-                        }
+                        subtitleView?.styleSubtitles()
                         layoutParams = FrameLayout.LayoutParams(
                             ViewGroup.LayoutParams.MATCH_PARENT,
                             ViewGroup.LayoutParams.MATCH_PARENT
@@ -1123,6 +1130,14 @@ fun VideoPlayerScreen(
                     }
                 },
                 modifier = Modifier.fillMaxSize()
+            )
+            // The app's subtitle, drawn the same way as the player's own.
+            AndroidView(
+                factory = { ctx -> SubtitleView(ctx).apply { styleSubtitles() } },
+                update = { view ->
+                    view.setCues(appSubtitleText?.let { listOf(Cue.Builder().setText(subtitleSpans(it)).build()) }.orEmpty())
+                },
+                modifier = Modifier.fillMaxSize().focusProperties { canFocus = false }
             )
         }
 
@@ -1281,7 +1296,8 @@ fun VideoPlayerScreen(
                                     onClick = {
                                         onDownload(
                                             streamResult,
-                                            (attachedSubtitles + onlineSubtitles + streamResult.subtitles).distinctBy { it.url }
+                                            (localSubtitles + onlineSubtitles + streamResult.subtitles + adjustedSubtitles.values)
+                                                .distinctBy { it.url }
                                         )
                                     },
                                     shape = CircleShape,
@@ -1511,11 +1527,11 @@ fun VideoPlayerScreen(
                                     Icon(
                                         Icons.Default.ClosedCaption,
                                         contentDescription = null,
-                                        tint = if (selectedSubtitleIdx >= 0) Color(0xFFE50914) else Color.White,
+                                        tint = if (selectedSubtitleIdx >= 0 || chosenAppSubtitle != null) Color(0xFFE50914) else Color.White,
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(Modifier.width(5.dp))
-                                    val subCount = subtitleOptions.size + pendingSubtitles.size
+                                    val subCount = subtitleOptions.size + appSubtitleOptions.size
                                     Text(
                                         if (subtitlesBusy) stringResource(R.string.player_subtitles_loading)
                                         else stringResource(R.string.player_subtitles_count, subCount),
@@ -1632,7 +1648,7 @@ fun VideoPlayerScreen(
                         stringResource(
                             when {
                                 isAdjustingSubtitle -> R.string.player_subtitle_adjusting
-                                pendingSubtitleLabel != null -> R.string.player_subtitle_adding
+                                isLoadingAppSubtitle -> R.string.player_subtitle_adding
                                 else -> R.string.player_subtitles_loading
                             }
                         ),
@@ -1699,25 +1715,24 @@ fun VideoPlayerScreen(
             )
         }
 
-        // The chosen subtitle, if it is one the app added (not one inside the video stream),
-        // and the subtitle it was made from when it is a retimed or translated copy.
-        val chosenSubtitle = subtitleOptions.getOrNull(selectedSubtitleIdx)
-            ?.let { opt -> attachedSubtitles.firstOrNull { it.label == opt.label } }
-        val chosenOriginal = chosenSubtitle?.let { originalOf(it) }
+        // The chosen subtitle, if it is one the app shows (not one inside the video stream).
+        // Only these can be translated or retimed.
+        val chosenOriginal = chosenAppSubtitle
         val chosenAdjustment = chosenOriginal?.let { subtitleAdjustments[it.url] } ?: SubtitleAdjustment()
 
-        /** Writes a retimed or translated copy of the chosen subtitle and swaps it in. */
+        /**
+         * Writes a retimed or translated copy of the chosen subtitle and shows it. The video
+         * keeps playing: only the lines on screen change.
+         */
         fun applySubtitleAdjustment(adjustment: SubtitleAdjustment) {
-            val chosen = chosenSubtitle ?: return
             val original = chosenOriginal ?: return
-            val stream = preparedStream ?: return
             if (adjustment == chosenAdjustment) return
             coroutineScope.launch {
                 isAdjustingSubtitle = true
                 val newTrack = if (adjustment.isNone) {
                     original
                 } else {
-                    subtitleAdjuster.adjust(original.url, adjustment)?.let { url ->
+                    subtitleAdjuster.adjust(original.url, adjustment, preparedStream?.headers.orEmpty())?.let { url ->
                         SubtitleTrack(
                             url = url,
                             label = original.label,
@@ -1737,40 +1752,29 @@ fun VideoPlayerScreen(
                 }
                 subtitleAdjustments = if (adjustment.isNone) subtitleAdjustments - original.url
                 else subtitleAdjustments + (original.url to adjustment)
-                adjustedSubtitles[original.url]?.let { old -> adjustedOriginals = adjustedOriginals - old.url }
-                if (adjustment.isNone) {
-                    adjustedSubtitles = adjustedSubtitles - original.url
-                } else {
-                    adjustedSubtitles = adjustedSubtitles + (original.url to newTrack)
-                    adjustedOriginals = adjustedOriginals + (newTrack.url to original)
-                }
-                // Swap the copy in where the chosen subtitle was, and keep it chosen.
-                pendingSubtitleLabel = newTrack.label
-                prepareStream(
-                    stream,
-                    attachedSubtitles.map { if (it.url == chosen.url) newTrack else it }.distinctBy { it.url },
-                    exoPlayer.currentPosition,
-                    exoPlayer.playWhenReady
-                )
+                adjustedSubtitles = if (adjustment.isNone) adjustedSubtitles - original.url
+                else adjustedSubtitles + (original.url to newTrack)
+                // The viewer may have chosen another subtitle meanwhile; the copy is kept for later.
+                if (chosenAppSubtitle?.url == original.url) showAppSubtitle(original, announce = true)
             }
         }
 
         fun turnSubtitlesOff() {
-            selectedSubtitleIdx = -1
-            exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
-                .build()
+            subtitleChoiceMade = true
+            clearAppSubtitle()
+            turnStreamSubtitlesOff()
         }
 
         if (showSubtitleMenu) {
-            val isOn = selectedSubtitleIdx >= 0
+            val isOn = selectedSubtitleIdx >= 0 || chosenAppSubtitle != null
             val alreadySinhala = chosenOriginal?.language?.lowercase() in setOf("si", "sin")
             val items = buildList {
                 add(
                     SubtitleMenuItem(
                         icon = Icons.Default.Subtitles,
                         title = stringResource(R.string.player_subtitle_menu_choose),
-                        summary = subtitleOptions.getOrNull(selectedSubtitleIdx)?.label
+                        summary = chosenAppSubtitle?.label
+                            ?: subtitleOptions.getOrNull(selectedSubtitleIdx)?.label
                             ?: stringResource(R.string.player_menu_subtitles_off)
                     ) {
                         showSubtitleMenu = false
@@ -1840,27 +1844,23 @@ fun VideoPlayerScreen(
         if (showSubtitleList) {
             TrackPickerOverlay(
                 title = stringResource(R.string.player_menu_subtitles_title),
+                // Off, then the subtitles inside the video stream, then those the app found.
                 items = listOf(stringResource(R.string.player_menu_subtitles_off)) + subtitleOptions.map { it.label } +
-                    pendingSubtitles.map { stringResource(R.string.player_menu_subtitle_pending, it.label) },
-                selectedIndex = if (selectedSubtitleIdx < 0) 0 else selectedSubtitleIdx + 1,
+                    appSubtitleOptions.map { it.label },
+                selectedIndex = when {
+                    chosenAppSubtitle != null ->
+                        1 + subtitleOptions.size + appSubtitleOptions.indexOfFirst { it.url == chosenAppSubtitle?.url }
+                    selectedSubtitleIdx >= 0 -> selectedSubtitleIdx + 1
+                    else -> 0
+                },
                 onSelect = { idx ->
                     showSubtitleList = false
-                    val pendingIdx = idx - 1 - subtitleOptions.size
-                    if (pendingIdx >= 0) {
-                        pendingSubtitles.getOrNull(pendingIdx)?.let { attachSubtitle(it) }
-                        return@TrackPickerOverlay
-                    }
-                    if (idx == 0) {
-                        turnSubtitlesOff()
-                    } else {
-                        val opt = subtitleOptions[idx - 1]
-                        selectedSubtitleIdx = idx - 1
-                        showSubtitleNotice(SubtitleNotice(opt.label, failed = false))
-                        val group = exoPlayer.currentTracks.groups[opt.groupIndex].mediaTrackGroup
-                        exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters.buildUpon()
-                            .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, false)
-                            .setOverrideForType(TrackSelectionOverride(group, opt.trackIndex))
-                            .build()
+                    subtitleChoiceMade = true
+                    val appIdx = idx - 1 - subtitleOptions.size
+                    when {
+                        idx == 0 -> turnSubtitlesOff()
+                        appIdx >= 0 -> appSubtitleOptions.getOrNull(appIdx)?.let { showAppSubtitle(it, announce = true) }
+                        else -> selectStreamSubtitle(idx - 1, announce = true)
                     }
                 },
                 onDismiss = { showSubtitleList = false }
@@ -2539,6 +2539,29 @@ private fun SeekPreviewBar(position: Long, duration: Long, bufferedPosition: Lon
         Text(formatTime(duration), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.Medium)
     }
 }
+
+/** White text on a dark box with a black outline, at a fixed size. */
+@OptIn(UnstableApi::class)
+private fun SubtitleView.styleSubtitles() {
+    setStyle(
+        CaptionStyleCompat(
+            android.graphics.Color.WHITE,
+            android.graphics.Color.argb(150, 0, 0, 0),
+            android.graphics.Color.TRANSPARENT,
+            CaptionStyleCompat.EDGE_TYPE_OUTLINE,
+            android.graphics.Color.BLACK,
+            null
+        )
+    )
+    setFixedTextSize(TypedValue.COMPLEX_UNIT_SP, 18f)
+}
+
+/** Subtitle text with its <i>, <b> and <font> tags as styles. {\an8}-style tags are dropped. */
+private fun subtitleSpans(text: String): CharSequence =
+    HtmlCompat.fromHtml(
+        text.replace(Regex("""\{\\[^}]*\}"""), "").replace("\n", "<br>"),
+        HtmlCompat.FROM_HTML_MODE_LEGACY
+    ).trim()
 
 /** The loaded part of the seek bar: lighter than the track, under the red watched part. */
 private val LOADED_COLOR = Color.White.copy(alpha = 0.55f)

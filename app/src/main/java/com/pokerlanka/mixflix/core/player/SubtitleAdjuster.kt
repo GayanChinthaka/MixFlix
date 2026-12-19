@@ -72,6 +72,19 @@ internal fun parseSubtitles(text: String): List<SubtitleCue> {
     return cues
 }
 
+/**
+ * The text of the lines on screen at [positionMs] in [this], sorted by start time. Lines that
+ * overlap are joined, one under the other. Null when no line is on screen.
+ */
+internal fun List<SubtitleCue>.textAt(positionMs: Long): String? {
+    var text: String? = null
+    for (cue in this) {
+        if (cue.startMs > positionMs) break
+        if (positionMs < cue.endMs) text = if (text == null) cue.text else "$text\n${cue.text}"
+    }
+    return text
+}
+
 /** Moves and stretches every line. Lines that would end before the film starts are dropped. */
 internal fun List<SubtitleCue>.retimed(offsetMs: Long, speed: SubtitleSpeed): List<SubtitleCue> =
     mapNotNull { cue ->
@@ -107,9 +120,13 @@ class SubtitleAdjuster(private val context: Context) {
      * Writes a copy of the subtitle at [sourceUrl] with [adjustment] applied, and returns its
      * file:// address. Null when the subtitle cannot be read or translated.
      */
-    suspend fun adjust(sourceUrl: String, adjustment: SubtitleAdjustment): String? = withContext(Dispatchers.IO) {
+    suspend fun adjust(
+        sourceUrl: String,
+        adjustment: SubtitleAdjustment,
+        headers: Map<String, String> = emptyMap()
+    ): String? = withContext(Dispatchers.IO) {
         runCatching {
-            val text = readText(sourceUrl) ?: return@runCatching null
+            val text = readText(sourceUrl, headers) ?: return@runCatching null
             var cues = parseSubtitles(text)
             if (cues.isEmpty()) {
                 AppLog.w("No subtitle lines found in $sourceUrl")
@@ -130,11 +147,25 @@ class SubtitleAdjuster(private val context: Context) {
         }.onFailure { AppLog.w("Could not adjust the subtitle $sourceUrl", it) }.getOrNull()
     }
 
-    private fun readText(url: String): String? {
+    /**
+     * Reads the subtitle at [url] (http, file or content address) and returns its lines in time
+     * order. [headers] go with an http request, as the video's server may want them. Null when
+     * it cannot be read or has no lines.
+     */
+    internal suspend fun loadCues(url: String, headers: Map<String, String> = emptyMap()): List<SubtitleCue>? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val text = readText(url, headers) ?: return@runCatching null
+                parseSubtitles(text).sortedBy { it.startMs }.takeIf { it.isNotEmpty() }
+                    .also { if (it == null) AppLog.w("No subtitle lines found in $url") }
+            }.onFailure { AppLog.w("Could not read the subtitle $url", it) }.getOrNull()
+        }
+
+    private fun readText(url: String, headers: Map<String, String> = emptyMap()): String? {
         val uri = Uri.parse(url)
         val bytes = when (uri.scheme?.lowercase()) {
             "http", "https" -> {
-                val req = Request.Builder().url(url).build()
+                val req = Request.Builder().url(url).apply { headers.forEach { (k, v) -> header(k, v) } }.build()
                 NetworkModule.okHttpClient.newCall(req).execute().use { resp ->
                     if (!resp.isSuccessful) return null
                     resp.body?.bytes()
@@ -146,7 +177,13 @@ class SubtitleAdjuster(private val context: Context) {
         val raw = if (bytes.size >= 2 && bytes[0] == 0x1f.toByte() && bytes[1] == 0x8b.toByte()) {
             GZIPInputStream(bytes.inputStream()).use { it.readBytes() }
         } else bytes
-        return raw.toString(Charsets.UTF_8)
+        // Most subtitles are UTF-8; some older ones are UTF-16, marked at the start.
+        val charset = when {
+            raw.size >= 2 && raw[0] == 0xFF.toByte() && raw[1] == 0xFE.toByte() -> Charsets.UTF_16LE
+            raw.size >= 2 && raw[0] == 0xFE.toByte() && raw[1] == 0xFF.toByte() -> Charsets.UTF_16BE
+            else -> Charsets.UTF_8
+        }
+        return raw.toString(charset)
     }
 
     /** Translates each line to Sinhala, keeping the order. Null if any part fails. */

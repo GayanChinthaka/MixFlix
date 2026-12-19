@@ -35,6 +35,20 @@ class SubtitleAdjusterTest {
     }
 
     @Test
+    fun findsTheLinesOnScreen() {
+        val cues = listOf(SubtitleCue(1000, 3000, "One"), SubtitleCue(2000, 4000, "Two"), SubtitleCue(6000, 7000, "Three"))
+        assertEquals(null, cues.textAt(999))
+        assertEquals("One", cues.textAt(1000))
+        // Lines that overlap are shown together, one under the other.
+        assertEquals("One\nTwo", cues.textAt(2500))
+        // A line is gone at its end time.
+        assertEquals("Two", cues.textAt(3000))
+        assertEquals(null, cues.textAt(5000))
+        assertEquals("Three", cues.textAt(6500))
+        assertEquals(null, emptyList<SubtitleCue>().textAt(0))
+    }
+
+    @Test
     fun writesSubRip() {
         assertEquals(
             "1\n00:00:01,000 --> 00:00:02,500\nHello\n\n",
