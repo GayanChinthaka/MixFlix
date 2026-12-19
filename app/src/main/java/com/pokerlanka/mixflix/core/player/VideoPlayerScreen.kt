@@ -146,6 +146,8 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.CaptionStyleCompat
 import androidx.media3.ui.PlayerView
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.platform.LocalInputModeManager
 import com.pokerlanka.mixflix.core.model.StreamResult
 import com.pokerlanka.mixflix.core.model.SubtitleTrack
 import com.pokerlanka.mixflix.core.network.ConnectivityCheck
@@ -866,9 +868,16 @@ fun VideoPlayerScreen(
 
     // The player area itself, which takes the remote's keys while the controls are hidden.
     val playerAreaFocusRequester = remember { FocusRequester() }
+    // On a touch screen the buttons take no focus, so the player area keeps it: Back then
+    // still closes a menu or hides the controls before it leaves the player.
+    val isTouchMode = LocalInputModeManager.current.inputMode == InputMode.Touch
 
-    LaunchedEffect(showControls, streamResult) {
-        if (showControls && streamResult != null && !isLocked && !isInPipMode) {
+    LaunchedEffect(showControls, streamResult, isTouchMode) {
+        if (isTouchMode && streamResult != null) {
+            delay(50L)
+            runCatching { playerAreaFocusRequester.requestFocus() }
+                .onFailure { AppLog.w("Could not focus the player area", it) }
+        } else if (showControls && streamResult != null && !isLocked && !isInPipMode) {
             delay(100L)
             runCatching { playPauseFocusRequester.requestFocus() }
                 .onFailure { AppLog.w("Could not focus Play/Pause", it) }
@@ -927,11 +936,12 @@ fun VideoPlayerScreen(
             .fillMaxSize()
             .background(Color.Black)
             .focusRequester(playerAreaFocusRequester)
-            // Always a focus target, focusable only while the controls are hidden. Adding or
+            // Always a focus target, focusable only while the controls are hidden (always on a
+            // touch screen, where the buttons take no focus). Adding or
             // removing focusable() here puts a focus target above the focused button, and the
             // next arrow press crashed the app ("ActiveParent must have a focusedChild").
             // Not while the video is being found: arrows could not leave it for Change server.
-            .focusProperties { canFocus = !showControls && activeError == null && streamResult != null }
+            .focusProperties { canFocus = (!showControls || isTouchMode) && activeError == null && streamResult != null }
             .focusable()
             .onPreviewKeyEvent { event ->
                 // While the controls are hidden, left and right seek, whichever element has focus.
@@ -1217,7 +1227,6 @@ fun VideoPlayerScreen(
                         shape = CircleShape,
                         modifier = Modifier
                             .align(Alignment.BottomStart)
-                            .focusable()
                             .clickable { isLocked = false }
                     ) {
                         Row(
@@ -1909,7 +1918,6 @@ fun VideoPlayerScreen(
                                     right = if (canChangeServer) changeServerFocusRequester else backFocusRequester
                                 }
                                 .onFocusChanged { retryFocused = it.isFocused }
-                                .focusable()
                                 .clickable {
                                     when {
                                         errorMessage != null -> onRetry()
@@ -1947,7 +1955,6 @@ fun VideoPlayerScreen(
                                         right = backFocusRequester
                                     }
                                     .onFocusChanged { changeServerFocused = it.isFocused }
-                                    .focusable()
                                     .clickable { showServerPicker = true }
                             ) {
                                 Text(
@@ -1966,7 +1973,6 @@ fun VideoPlayerScreen(
                                 .focusRequester(backFocusRequester)
                                 .focusProperties { left = if (canChangeServer) changeServerFocusRequester else retryFocusRequester }
                                 .onFocusChanged { backFocused = it.isFocused }
-                                .focusable()
                                 .clickable { onBack() }
                         ) {
                             Text(
@@ -2153,7 +2159,6 @@ private fun FocusablePlayerIcon(
         border = if (isFocused) BorderStroke(2.dp, Color.White) else null,
         modifier = modifier
             .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
     ) {
         Box(contentAlignment = Alignment.Center) {
@@ -2176,7 +2181,6 @@ private fun FocusablePlayerPill(
         border = if (isFocused) BorderStroke(1.5.dp, Color.White) else null,
         modifier = modifier
             .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
     ) {
         Row(
@@ -2487,7 +2491,6 @@ private fun SubtitleMenuDialog(items: List<SubtitleMenuItem>, onDismiss: () -> U
                             .padding(horizontal = 8.dp)
                             .background(if (focused) Color.White.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(8.dp))
                             .onFocusChanged { focused = it.isFocused }
-                            .focusable()
                             .clickable(enabled = item.enabled) { item.onClick() }
                             .padding(horizontal = 10.dp, vertical = 10.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -2555,7 +2558,6 @@ private fun OptionButton(label: String, modifier: Modifier = Modifier, primary: 
         border = if (focused) BorderStroke(2.dp, Color.White) else null,
         modifier = modifier
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
     ) {
         Text(
@@ -2577,7 +2579,6 @@ private fun OptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
             .fillMaxWidth()
             .background(if (focused) Color.White.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(8.dp))
             .onFocusChanged { focused = it.isFocused }
-            .focusable()
             .clickable { onClick() }
             .padding(vertical = 6.dp, horizontal = 4.dp),
         verticalAlignment = Alignment.CenterVertically

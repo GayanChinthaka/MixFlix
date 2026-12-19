@@ -29,7 +29,6 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -799,7 +798,6 @@ private fun MoviepireRoot(
                             modifier = Modifier
                                 .size(42.dp)
                                 .onFocusChanged { isFocused = it.isFocused }
-                                .focusable()
                                 .clickable { currentTab = tab }
                         ) {
                             Box(contentAlignment = Alignment.Center) {
@@ -883,7 +881,6 @@ private fun TvProfileButton(
             .background(if (isFocused) TextPrimary else Color.Transparent)
             .padding(3.dp)
             .onFocusChanged { isFocused = it.isFocused }
-            .focusable()
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center
     ) {
