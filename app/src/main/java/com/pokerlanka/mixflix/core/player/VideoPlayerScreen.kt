@@ -142,6 +142,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.ui.CaptionStyleCompat
@@ -306,6 +307,7 @@ fun VideoPlayerScreen(
         val okHttpFactory = OkHttpDataSource.Factory(NetworkModule.okHttpClient)
         ExoPlayer.Builder(context)
             .setMediaSourceFactory(DefaultMediaSourceFactory(okHttpFactory))
+            .setLoadControl(bufferControl(context))
             .setAudioAttributes(
                 AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
@@ -2599,6 +2601,30 @@ private fun formatTime(ms: Long): String {
     val m = (totalSec % 3600) / 60
     val s = totalSec % 60
     return if (h > 0) String.format("%d:%02d:%02d", h, m, s) else String.format("%02d:%02d", m, s)
+}
+
+/**
+ * How much video the player keeps loaded. ExoPlayer's default loads 50 s ahead and drops what
+ * has played, so each 10 s rewind loaded the video again. This loads up to 3 minutes ahead,
+ * keeps the last 30 s, and holds no more than a third of the app's memory limit (between 32
+ * and 128 MB): Android TV boxes have little memory.
+ */
+@OptIn(UnstableApi::class)
+private fun bufferControl(context: android.content.Context): DefaultLoadControl {
+    val memoryClassMb = (context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as? android.app.ActivityManager)
+        ?.memoryClass ?: 128
+    val targetBytes = (memoryClassMb / 3).coerceIn(32, 128) * 1024 * 1024
+    return DefaultLoadControl.Builder()
+        .setBufferDurationsMs(
+            /* minBufferMs = */ 120_000,
+            /* maxBufferMs = */ 180_000,
+            DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
+            DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS
+        )
+        .setBackBuffer(/* backBufferDurationMs = */ 30_000, /* retainBackBufferFromKeyframe = */ true)
+        .setTargetBufferBytes(targetBytes)
+        .setPrioritizeTimeOverSizeThresholds(false)
+        .build()
 }
 
 /** Where a race of servers starts. [alone] loads just that server, as when the viewer picks it. */
