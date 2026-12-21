@@ -438,7 +438,9 @@ class PhoneRemoteClient(private val context: Context) {
             streamHeadersJson = if (req.streamHeaders.isNotEmpty()) gson.toJson(req.streamHeaders) else null,
             profileId = req.profileId,
             subtitles = req.subtitles.takeIf { it.isNotEmpty() }
-                ?.map { RemoteSubtitle(url = it.url, label = it.label, language = it.language) }
+                ?.map { RemoteSubtitle(url = it.url, label = it.label, language = it.language) },
+            posterUrl = req.posterUrl,
+            backdropUrl = req.backdropUrl
         )
         return ws.send(gson.toJson(cmd))
     }

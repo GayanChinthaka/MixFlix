@@ -167,7 +167,9 @@ class TvRemoteServer(private val context: Context) {
                                                 val url = sub?.url?.takeIf { it.startsWith("http://") || it.startsWith("https://") }
                                                     ?: return@mapNotNull null
                                                 SubtitleTrack(url = url, label = sub.label ?: "Subtitle", language = sub.language ?: "und")
-                                            }
+                                            },
+                                            posterUrl = cmd.posterUrl?.takeIf { it.startsWith("https://") },
+                                            backdropUrl = cmd.backdropUrl?.takeIf { it.startsWith("https://") }
                                         )
                                     )
                                 }

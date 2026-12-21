@@ -306,6 +306,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (settingsRepo.settingsFlow.first().autoCheckUpdates) checkForUpdates()
         }
         loadHome()
+        viewModelScope.launch { fillMissingPosters() }
         // Servers move often: pick up a newer list from GitHub, at most every few hours.
         viewModelScope.launch { serverRepo.refresh() }
         if (isTvDevice) {
@@ -326,8 +327,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         subtitle = if (req.mediaType == MediaType.TV) {
                             application.getString(R.string.season_episode_short, req.season, req.episode)
                         } else null,
-                        posterUrl = null,
-                        backdropUrl = null,
+                        posterUrl = req.posterUrl,
+                        backdropUrl = req.backdropUrl,
                         season = req.season,
                         episode = req.episode,
                         resumePositionMs = req.positionMs,
@@ -640,6 +641,28 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    /**
+     * Continue Watching entries saved without a poster (a TV played a cast from an older
+     * phone) get it from TMDB, here and, through sync, on the other devices. Each entry is
+     * tried once per start, so a title TMDB has no poster for is not asked for again and again.
+     */
+    private suspend fun fillMissingPosters() {
+        val tried = HashSet<String>()
+        library.historyWithoutPoster().collect { entries ->
+            for (entry in entries) {
+                if (!tried.add("${entry.profileId}/${entry.key}")) continue
+                val type = if (entry.mediaType == MediaType.TV.apiPath) MediaType.TV else MediaType.MOVIE
+                val details = suspendRunCatching { repo.getDetails(entry.mediaId, type) }
+                    .onFailure { AppLog.w("Could not look up the poster of ${entry.key}", it) }
+                    .getOrNull() ?: continue
+                val poster = details.posterUrl ?: continue
+                if (library.fillArtwork(entry.profileId, entry.key, poster, details.backdropUrl)) {
+                    AppLog.i("Added the missing poster of ${entry.key} to Continue Watching")
+                }
+            }
+        }
+    }
+
     fun playOnThisDevice(
         mediaId: Int,
         mediaType: MediaType,
@@ -787,11 +810,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         mediaId: Int,
         mediaType: MediaType,
         title: String,
+        posterUrl: String?,
+        backdropUrl: String?,
         season: Int = 1,
         episode: Int = 1
     ): Boolean {
         val client = phoneRemoteClient ?: return false
-        val currentSettings = settings.value
         return client.sendPlayToTv(
             PlayOnTvRequest(
                 mediaId = mediaId,
@@ -799,7 +823,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 title = title,
                 season = season,
                 episode = episode,
-                profileId = activeProfileId.value
+                profileId = activeProfileId.value,
+                posterUrl = posterUrl,
+                backdropUrl = backdropUrl
             )
         )
     }
@@ -863,7 +889,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 positionMs = startAt,
                 streamUrl = stream.streamUrl,
                 subtitles = stream.subtitles,
-                profileId = profileId
+                profileId = profileId,
+                posterUrl = item.posterUrl,
+                backdropUrl = item.backdropUrl
             )
         )
         if (!sent) {
@@ -985,7 +1013,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 positionMs = currentPositionMs,
                 streamUrl = p.streamResult?.streamUrl,
                 streamHeaders = p.streamResult?.headers ?: emptyMap(),
-                profileId = p.profileId
+                profileId = p.profileId,
+                posterUrl = p.posterUrl,
+                backdropUrl = p.backdropUrl
             )
         )
     }

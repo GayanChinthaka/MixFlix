@@ -575,6 +575,8 @@ private fun MoviepireRoot(
                     mediaId = details.id,
                     mediaType = details.mediaType,
                     title = details.title,
+                    posterUrl = details.posterUrl,
+                    backdropUrl = details.backdropUrl,
                     season = season,
                     episode = ep
                 )

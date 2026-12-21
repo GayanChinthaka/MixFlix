@@ -96,7 +96,15 @@ data class WatchHistoryEntity(
     val positionMs: Long = 0L,
     val durationMs: Long = 0L,
     val updatedAt: Long = System.currentTimeMillis()
-)
+) {
+    /**
+     * This entry, with the poster and backdrop of [saved] where it has none. A TV plays a cast
+     * from an older phone without the artwork; its saves must not take the poster away.
+     */
+    fun withArtworkFrom(saved: WatchHistoryEntity?): WatchHistoryEntity =
+        if (saved == null || (posterUrl != null && backdropUrl != null)) this
+        else copy(posterUrl = posterUrl ?: saved.posterUrl, backdropUrl = backdropUrl ?: saved.backdropUrl)
+}
 
 @Entity(tableName = "paired_tvs")
 data class PairedTvEntity(
@@ -209,6 +217,10 @@ interface WatchHistoryDao {
 
     @Query("SELECT * FROM watch_history")
     suspend fun getAll(): List<WatchHistoryEntity>
+
+    /** Entries of every profile saved without a poster. */
+    @Query("SELECT * FROM watch_history WHERE posterUrl IS NULL")
+    fun observeWithoutPoster(): Flow<List<WatchHistoryEntity>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: WatchHistoryEntity)

@@ -468,7 +468,10 @@ class SyncManager private constructor(context: Context) {
     )
     private val historySync = ItemSync(
         HISTORY, SyncCodec::historyFrom, SyncCodec::history, { it.profileId to it.key }, { it.updatedAt },
-        db.watchHistoryDao()::get, db.watchHistoryDao()::upsert, db.watchHistoryDao()::delete, db.watchHistoryDao()::getAll
+        db.watchHistoryDao()::get,
+        // A copy without artwork (saved by a TV a phone cast to) keeps the poster this device has.
+        { remote -> db.watchHistoryDao().run { upsert(remote.withArtworkFrom(get(remote.profileId, remote.key))) } },
+        db.watchHistoryDao()::delete, db.watchHistoryDao()::getAll
     )
 
     private suspend fun <T> applyItems(sync: ItemSync<T>, snap: QuerySnapshot) {

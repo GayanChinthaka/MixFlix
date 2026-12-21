@@ -109,8 +109,34 @@ class LibraryRepository(context: Context) {
 
     /** Saves playback progress. [final] is the last save as the player closes, sent to the cloud at once. */
     suspend fun saveProgress(item: WatchHistoryEntity, final: Boolean) {
-        db.watchHistoryDao().upsert(item)
-        sync.pushHistory(item, immediate = final)
+        val saved = if (item.posterUrl == null || item.backdropUrl == null) {
+            db.watchHistoryDao().get(item.profileId, item.key)
+        } else null
+        val entry = item.withArtworkFrom(saved)
+        db.watchHistoryDao().upsert(entry)
+        sync.pushHistory(entry, immediate = final)
+    }
+
+    /** Entries of every profile on this device that have no poster. */
+    fun historyWithoutPoster(): Flow<List<WatchHistoryEntity>> = db.watchHistoryDao().observeWithoutPoster()
+
+    /**
+     * Adds a poster and backdrop to a Continue Watching entry that was saved without them, and
+     * sends it to sync. False when the entry is gone or already has a poster.
+     */
+    suspend fun fillArtwork(profileId: String, key: String, posterUrl: String, backdropUrl: String?): Boolean {
+        val entry = db.withTransaction {
+            val saved = db.watchHistoryDao().get(profileId, key)?.takeIf { it.posterUrl == null }
+                ?: return@withTransaction null
+            // One millisecond newer, so other devices take it; the row keeps its place.
+            saved.copy(
+                posterUrl = posterUrl,
+                backdropUrl = saved.backdropUrl ?: backdropUrl,
+                updatedAt = saved.updatedAt + 1
+            ).also { db.watchHistoryDao().upsert(it) }
+        } ?: return false
+        sync.pushHistory(entry, immediate = false)
+        return true
     }
 
     suspend fun removeFromHistory(profileId: String, key: String) {

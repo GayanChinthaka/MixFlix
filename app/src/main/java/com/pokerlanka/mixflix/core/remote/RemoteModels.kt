@@ -36,6 +36,9 @@ data class RemoteCommand(
      * phone serves. A TV before 5.0 ignores them.
      */
     val subtitles: List<RemoteSubtitle>? = null,
+    /** PLAY_MEDIA: the title's poster and backdrop, for the TV's Continue Watching. An older phone sends none. */
+    val posterUrl: String? = null,
+    val backdropUrl: String? = null,
 )
 
 /** A subtitle file a phone sends with a video. Gson fills it, so any field can be null. */
@@ -67,7 +70,9 @@ data class PlayOnTvRequest(
     val streamUrl: String? = null,
     val streamHeaders: Map<String, String> = emptyMap(),
     val profileId: String? = null,
-    val subtitles: List<SubtitleTrack> = emptyList()
+    val subtitles: List<SubtitleTrack> = emptyList(),
+    val posterUrl: String? = null,
+    val backdropUrl: String? = null
 )
 
 /** What a TV answered when a phone asked it to sign in to Google. */
