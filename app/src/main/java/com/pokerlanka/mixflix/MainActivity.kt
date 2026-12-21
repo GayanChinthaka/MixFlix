@@ -17,6 +17,8 @@ import android.os.Build
 import android.os.Bundle
 import android.util.Rational
 import android.widget.Toast
+import com.pokerlanka.mixflix.core.model.Trailer
+import com.pokerlanka.mixflix.core.player.TrailerPlayer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -264,6 +266,8 @@ private fun MoviepireRoot(
     // Saved across process death, so the app reopens where the viewer left it.
     var currentTab by rememberSaveable { mutableStateOf(AppTab.HOME) }
     var selectedDetail by rememberSaveable { mutableStateOf<Pair<Int, MediaType>?>(null) }
+    /** The trailer playing over the details, if any. */
+    var playingTrailer by remember { mutableStateOf<Trailer?>(null) }
     // Kept here so coming back from a title shows the same list.
     var myListSection by rememberSaveable { mutableStateOf(MyListSection.WATCHLIST) }
     androidx.compose.runtime.LaunchedEffect(deepLink) {
@@ -399,6 +403,11 @@ private fun MoviepireRoot(
         lastSearchKey = key
     }
 
+    // A video sent from the phone replaces the trailer; the trailer does not come back after it.
+    androidx.compose.runtime.LaunchedEffect(playerState.active) {
+        if (playerState.active) playingTrailer = null
+    }
+
     if (playerState.active) {
         BackHandler { viewModel.closePlayer() }
         // The player is always dark, whatever theme the rest of the app uses.
@@ -501,6 +510,20 @@ private fun MoviepireRoot(
 
     if (selectedDetail != null) {
         val (detailId, detailType) = selectedDetail!!
+        playingTrailer?.let { trailer ->
+            MoviepireTheme(darkTheme = true) {
+                TrailerPlayer(
+                    trailer = trailer,
+                    isTv = isTv,
+                    onClose = { playingTrailer = null },
+                    onOpenElsewhere = {
+                        playingTrailer = null
+                        openTrailerElsewhere(context, trailer)
+                    }
+                )
+            }
+            return
+        }
         // After the app is restored, the screen comes back before its data: load it again.
         androidx.compose.runtime.LaunchedEffect(detailId, detailType) {
             val loaded = detailsState.details
@@ -564,6 +587,7 @@ private fun MoviepireRoot(
                     resumePositionMs = resumePosMs
                 )
             },
+            onPlayTrailer = { playingTrailer = it },
             onPlayOnTv = { details, season, ep ->
                 // A finished download plays on the TV from this phone, as Play does here.
                 val download = downloadsByKey[DownloadKeys.of(details.mediaType, details.id, season, ep)]
@@ -899,4 +923,22 @@ private fun hasInternetNetwork(context: android.content.Context): Boolean {
     val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return true
     val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false
     return caps.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET)
+}
+
+/**
+ * Opens [trailer] in another app, for a trailer YouTube will not play inside this one: the
+ * YouTube app (phone or TV) where there is one, else whatever app the viewer picks for
+ * YouTube addresses, such as a browser.
+ */
+private fun openTrailerElsewhere(context: android.content.Context, trailer: Trailer) {
+    val uri = android.net.Uri.parse(trailer.watchUrl)
+    val opened = listOf("com.google.android.youtube", "com.google.android.youtube.tv", null).any { app ->
+        try {
+            context.startActivity(Intent(Intent.ACTION_VIEW, uri).apply { app?.let(::setPackage) })
+            true
+        } catch (e: android.content.ActivityNotFoundException) {
+            false
+        }
+    }
+    if (!opened) Toast.makeText(context, R.string.details_trailer_no_app, Toast.LENGTH_LONG).show()
 }

@@ -59,7 +59,9 @@ data class MediaDetails(
     val seasons: List<SeasonSummary> = emptyList(),
     val releaseDate: String = "",
     /** Original language, ISO 639-1; empty if unknown. */
-    val originalLanguage: String = ""
+    val originalLanguage: String = "",
+    /** A trailer on YouTube, or null when TMDB has none. */
+    val trailer: Trailer? = null
 )
 
 data class SubtitleTrack(

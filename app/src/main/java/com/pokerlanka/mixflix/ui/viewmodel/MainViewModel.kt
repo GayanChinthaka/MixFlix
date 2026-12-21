@@ -569,6 +569,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 )
             }.onSuccess {
                 _detailsState.value = it
+                it.details?.let { details -> findTrailerInOwnLanguage(details) }
             }.onFailure { err ->
                 AppLog.e("Details failed to load for ${mediaType.apiPath} $mediaId", err)
                 _detailsState.value = DetailsUiState(
@@ -576,6 +577,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     errorRes = ErrorMessages.from(err)
                 )
             }
+        }
+    }
+
+    /**
+     * A title with no English trailer, such as a Sinhala or Hindi film, may have one in its
+     * own language. The details show at once; the Trailer button comes when one is found.
+     */
+    private suspend fun findTrailerInOwnLanguage(details: MediaDetails) {
+        val language = details.originalLanguage
+        if (details.trailer != null || language.isBlank() || language == "en") return
+        val trailer = repo.getTrailer(details.id, details.mediaType, language) ?: return
+        val now = _detailsState.value
+        if (now.details?.id == details.id && now.details.mediaType == details.mediaType) {
+            _detailsState.value = now.copy(details = now.details.copy(trailer = trailer))
         }
     }
 

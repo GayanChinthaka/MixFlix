@@ -92,6 +92,8 @@ import com.pokerlanka.mixflix.core.download.DownloadEntity
 import com.pokerlanka.mixflix.core.download.DownloadKeys
 import com.pokerlanka.mixflix.core.download.DownloadStatus
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.SmartDisplay
+import com.pokerlanka.mixflix.core.model.Trailer
 import androidx.compose.material.icons.filled.DownloadDone
 import androidx.compose.material.icons.filled.ErrorOutline
 
@@ -110,6 +112,8 @@ fun DetailsScreen(
     onSelectSeason: (Int) -> Unit,
     onPlayLocal: (MediaDetails, Int, Int, String?, Long?) -> Unit,
     onPlayOnTv: (MediaDetails, Int, Int) -> Unit,
+    /** Opens the title's trailer on YouTube. */
+    onPlayTrailer: (Trailer) -> Unit = {},
     /** Downloads on this phone, by key. */
     downloads: Map<String, DownloadEntity> = emptyMap(),
     /** Starts a download of (title, season, episode, episode label); null where downloads are off (TV). */
@@ -312,6 +316,10 @@ fun DetailsScreen(
                                         )
                                     }
                                 }
+                            }
+
+                            details.trailer?.let { trailer ->
+                                TrailerButton(onClick = { onPlayTrailer(trailer) })
                             }
 
                             if (onDownload != null && details.mediaType == MediaType.MOVIE && !isUpcoming) {
@@ -608,6 +616,26 @@ private fun MovieDownloadButton(download: DownloadEntity?, onDownload: () -> Uni
         )
         Spacer(Modifier.width(6.dp))
         Text(label, color = TextPrimary, fontWeight = FontWeight.SemiBold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+@Composable
+private fun TrailerButton(onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        border = BorderStroke(1.dp, AppBorder),
+        modifier = Modifier.focusOutline(RoundedCornerShape(10.dp)).fillMaxWidth().height(44.dp)
+    ) {
+        Icon(Icons.Default.SmartDisplay, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            stringResource(R.string.details_watch_trailer),
+            color = TextPrimary,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 

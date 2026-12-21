@@ -77,6 +77,13 @@
     <string name="details_play_from_beginning_short">From Beginning</string>
     <string name="details_continue_short">Continue</string>
     <string name="details_play_on_tv">Play on TV</string>
+    <string name="details_watch_trailer">Watch Trailer</string>
+    <string name="details_trailer_no_app">Install YouTube or a web browser to watch the trailer</string>
+    <string name="trailer_remote_hint">OK: pause or play  ·  ◀ ▶: 10 seconds  ·  Back: close</string>
+    <string name="trailer_not_allowed">The owner of this trailer lets it play only on YouTube.</string>
+    <string name="trailer_no_connection">The trailer did not load. Check the internet connection.</string>
+    <string name="trailer_failed">This trailer cannot play here.</string>
+    <string name="trailer_open_elsewhere">Open in another app</string>
     <string name="details_seasons">Seasons</string>
     <string name="details_episode_number_title">%1$d. %2$s</string>
 

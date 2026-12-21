@@ -8,6 +8,9 @@ import com.pokerlanka.mixflix.core.model.MediaItem
 import com.pokerlanka.mixflix.core.model.MediaPage
 import com.pokerlanka.mixflix.core.model.MediaType
 import com.pokerlanka.mixflix.core.model.SeasonSummary
+import com.pokerlanka.mixflix.core.model.TitleVideo
+import com.pokerlanka.mixflix.core.model.Trailer
+import com.pokerlanka.mixflix.core.model.Trailers
 import com.pokerlanka.mixflix.core.util.AppLog
 import com.pokerlanka.mixflix.core.util.suspendRunCatching
 import android.content.Context
@@ -34,6 +37,7 @@ private val TMDB_API_KEY: String = com.pokerlanka.mixflix.BuildConfig.TMDB_API_K
 private const val IMAGE_BASE = "https://image.tmdb.org/t/p/"
 private const val TMDB_HTTP_CACHE_BYTES = 20L * 1024 * 1024
 private const val TMDB_CACHE_MAX_AGE_SECONDS = 600
+private const val DETAILS_VIDEO_LANGUAGES = "en,null"
 
 interface TmdbApi {
     @GET("trending/movie/week")
@@ -81,11 +85,32 @@ interface TmdbApi {
         @Query("page") page: Int = 1
     ): TmdbListResponse
 
+    /** With its English (and unlabelled) videos, to find a trailer in the same request. */
     @GET("movie/{id}")
-    suspend fun movieDetails(@Path("id") id: Int, @Query("api_key") key: String = TMDB_API_KEY): TmdbDetailsDto
+    suspend fun movieDetails(
+        @Path("id") id: Int,
+        @Query("api_key") key: String = TMDB_API_KEY,
+        @Query("append_to_response") append: String = "videos",
+        @Query("include_video_language") videoLanguages: String = DETAILS_VIDEO_LANGUAGES
+    ): TmdbDetailsDto
 
+    /** With its English (and unlabelled) videos, to find a trailer in the same request. */
     @GET("tv/{id}")
-    suspend fun tvDetails(@Path("id") id: Int, @Query("api_key") key: String = TMDB_API_KEY): TmdbDetailsDto
+    suspend fun tvDetails(
+        @Path("id") id: Int,
+        @Query("api_key") key: String = TMDB_API_KEY,
+        @Query("append_to_response") append: String = "videos",
+        @Query("include_video_language") videoLanguages: String = DETAILS_VIDEO_LANGUAGES
+    ): TmdbDetailsDto
+
+    /** [languages]: ISO 639-1 codes, comma-separated; "null" is videos without a language. */
+    @GET("{type}/{id}/videos")
+    suspend fun videos(
+        @Path("type") type: String,
+        @Path("id") id: Int,
+        @Query("include_video_language") languages: String,
+        @Query("api_key") key: String = TMDB_API_KEY
+    ): TmdbVideosDto
 
     @GET("tv/{id}/season/{season}")
     suspend fun tvSeason(
@@ -149,7 +174,20 @@ data class TmdbDetailsDto(
     @SerializedName("episode_run_time") val episodeRunTime: List<Int>? = null,
     val genres: List<TmdbGenreDto> = emptyList(),
     val seasons: List<TmdbSeasonSummaryDto>? = null,
-    @SerializedName("original_language") val originalLanguage: String? = null
+    @SerializedName("original_language") val originalLanguage: String? = null,
+    val videos: TmdbVideosDto? = null
+)
+
+data class TmdbVideosDto(
+    val results: List<TmdbVideoDto>? = null
+)
+
+data class TmdbVideoDto(
+    val key: String? = null,
+    val site: String? = null,
+    val type: String? = null,
+    val official: Boolean? = null,
+    @SerializedName("published_at") val publishedAt: String? = null
 )
 
 data class TmdbEpisodeDto(
@@ -361,11 +399,33 @@ class TmdbRepository(
             mediaType = type,
             releaseDate = (dto.releaseDate ?: dto.firstAirDate).orEmpty(),
             originalLanguage = dto.originalLanguage.orEmpty(),
+            trailer = dto.videos.trailer(),
             seasons = dto.seasons.orEmpty()
                 .filter { it.seasonNumber > 0 }
                 .map { SeasonSummary(it.seasonNumber, it.name ?: "Season ${it.seasonNumber}", it.episodeCount) }
         )
     }
+
+    /**
+     * A trailer in [language], the title's own, for a title with none in English. Null when
+     * there is none or TMDB did not answer: the details show without a trailer.
+     */
+    suspend fun getTrailer(id: Int, type: MediaType, language: String): Trailer? =
+        suspendRunCatching { api.videos(type.apiPath, id, "$language,null").trailer() }
+            .onFailure { AppLog.w("No trailer list for ${type.apiPath} $id in $language", it) }
+            .getOrNull()
+
+    private fun TmdbVideosDto?.trailer(): Trailer? = Trailers.pick(
+        this?.results.orEmpty().mapNotNull { v ->
+            TitleVideo(
+                site = v.site ?: return@mapNotNull null,
+                key = v.key ?: return@mapNotNull null,
+                type = v.type.orEmpty(),
+                official = v.official == true,
+                publishedAt = v.publishedAt.orEmpty()
+            )
+        }
+    )
 
     suspend fun getImdbId(id: Int, type: MediaType): String? =
         suspendRunCatching { api.externalIds(type.apiPath, id).imdbId }
