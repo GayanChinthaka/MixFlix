@@ -1,7 +1,9 @@
 package com.pokerlanka.mixflix.ui.viewmodel
 
 import android.app.Activity
+import android.app.ActivityManager
 import android.app.Application
+import android.content.Intent
 import android.content.res.Configuration
 import android.os.SystemClock
 import androidx.lifecycle.AndroidViewModel
@@ -68,6 +70,7 @@ import com.pokerlanka.mixflix.core.updater.UpdateCheckState
 import com.pokerlanka.mixflix.core.util.AppLog
 import coil.imageLoader
 import com.pokerlanka.mixflix.core.network.NetworkModule
+import com.pokerlanka.mixflix.MainActivity
 import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.util.ErrorMessages
 import com.pokerlanka.mixflix.core.util.suspendRunCatching
@@ -75,6 +78,7 @@ import androidx.annotation.StringRes
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.combine
@@ -144,6 +148,9 @@ data class PlayerSessionState(
 
 private const val TV_CHANNEL_PUBLISH_DEBOUNCE_MS = 2_000L
 private const val SEARCH_DEBOUNCE_MS = 350L
+
+/** How long the TV waits for MixFlix to come to the front for a phone's video. */
+private const val SHOW_PHONE_VIDEO_WAIT_MS = 3_000L
 
 /** Pages that add nothing new after filtering, in a row, before paging stops. */
 private const val MAX_EMPTY_LOADS_IN_ROW = 3
@@ -343,10 +350,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         source = StreamSource.PHONE,
                         profileId = phoneProfile ?: activeProfileId.value
                     )
+                    showPhoneVideo()
                 }
             }
         } else {
             downloadRepo.onAppStart()
+            // The TV says why it stopped a video, such as MixFlix not being open on it.
+            viewModelScope.launch {
+                phoneRemoteClient?.tvNotices?.collect { _notices.tryEmit(it) }
+            }
             // The TV closed the video (or this phone disconnected): stop sending downloads to it.
             viewModelScope.launch {
                 var before: String? = null
@@ -654,6 +666,38 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             suspendRunCatching { library.removeFromWatched(profileId, key) }
                 .onFailure { AppLog.e("Could not remove $key from the Watched list", it) }
         }
+    }
+
+    /**
+     * A video sent from the phone shows on the TV at once, also when another app (a TV channel
+     * app, the home screen) is in front: MixFlix keeps running behind it and comes to the
+     * front. Where Android does not let it (Android 10 and later can refuse), the video stops
+     * and the phone says to open MixFlix on the TV, rather than playing where no one sees it.
+     */
+    private fun showPhoneVideo() {
+        if (isInFront()) return
+        val app = getApplication<Application>()
+        try {
+            // MainActivity is singleTop: this brings the open one forward, not a second one.
+            app.startActivity(Intent(app, MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            AppLog.i("Brought MixFlix to the front for the phone's video")
+        } catch (e: Exception) {
+            AppLog.w("Could not bring MixFlix to the front for the phone's video", e)
+        }
+        viewModelScope.launch {
+            delay(SHOW_PHONE_VIDEO_WAIT_MS)
+            if (isInFront() || !_playerState.value.active) return@launch
+            AppLog.w("MixFlix is still behind another app: the phone's video stops")
+            closePlayer()
+            tvRemoteServer?.broadcastStatus(null, false, app.getString(R.string.remote_open_app_on_tv))
+        }
+    }
+
+    /** True while one of this app's screens is in front. */
+    private fun isInFront(): Boolean {
+        val info = ActivityManager.RunningAppProcessInfo()
+        ActivityManager.getMyMemoryState(info)
+        return info.importance <= ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND
     }
 
     /**

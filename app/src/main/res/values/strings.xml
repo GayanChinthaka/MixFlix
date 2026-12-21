@@ -117,6 +117,7 @@
 
     <!-- Remote play request without a title -->
     <string name="remote_untitled">Title #%1$d</string>
+    <string name="remote_open_app_on_tv">Open MixFlix on the TV, then press Play on TV again</string>
     <plurals name="home_rows_failed">
         <item quantity="one">%d row could not load.</item>
         <item quantity="other">%d rows could not load.</item>

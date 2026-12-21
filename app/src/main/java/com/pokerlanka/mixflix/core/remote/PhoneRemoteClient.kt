@@ -93,6 +93,10 @@ class PhoneRemoteClient(private val context: Context) {
     private val _tvNowPlaying = MutableStateFlow<String?>(null)
     val tvNowPlaying: StateFlow<String?> = _tvNowPlaying.asStateFlow()
 
+    private val _tvNotices = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    /** Messages from the TV to show here, such as why it stopped a video. */
+    val tvNotices: SharedFlow<String> = _tvNotices.asSharedFlow()
+
     private val _linkState = MutableStateFlow(TvLinkState.NONE)
     val linkState: StateFlow<TvLinkState> = _linkState.asStateFlow()
 
@@ -265,6 +269,7 @@ class PhoneRemoteClient(private val context: Context) {
                     }
                     "STATUS" -> {
                         _tvNowPlaying.value = resp.playingTitle
+                        resp.message?.takeIf { it.isNotBlank() }?.let { _tvNotices.tryEmit(it.take(300)) }
                     }
                     "SIGN_IN_RESULT" -> {
                         _signInResults.tryEmit(RemoteSignInResult(resp.success, resp.message.orEmpty()))

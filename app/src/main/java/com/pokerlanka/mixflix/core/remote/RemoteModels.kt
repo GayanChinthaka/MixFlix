@@ -50,6 +50,7 @@ data class RemoteSubtitle(
 
 data class RemoteResponse(
     val type: String, // PAIR_OK, PAIR_FAIL, STATUS, SIGN_IN_RESULT
+    /** PAIR_FAIL and SIGN_IN_RESULT: what happened. STATUS: why a video stopped, for the phone to show. */
     val message: String? = null,
     val tvName: String? = null,
     /** PAIR_OK: the TV's own id, which stays when its address changes. A TV app before 5.3 sends none. */

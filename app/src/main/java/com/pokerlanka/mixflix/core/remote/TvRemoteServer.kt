@@ -212,13 +212,15 @@ class TvRemoteServer(private val context: Context) {
         send(Frame.Text(gson.toJson(RemoteResponse(type = "PAIR_FAIL", message = message))))
     }
 
-    fun broadcastStatus(playingTitle: String?, isPlaying: Boolean) {
+    /** [message]: why the video stopped, which the phone shows. An older phone app ignores it. */
+    fun broadcastStatus(playingTitle: String?, isPlaying: Boolean, message: String? = null) {
         val payload = gson.toJson(
             RemoteResponse(
                 type = "STATUS",
                 tvName = tvDisplayName,
                 playingTitle = playingTitle,
-                isPlaying = isPlaying
+                isPlaying = isPlaying,
+                message = message
             )
         )
         scope.launch {
