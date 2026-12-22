@@ -48,6 +48,21 @@ data class DownloadRequest(
     val key: String get() = DownloadKeys.of(mediaType, mediaId, season, episode)
 }
 
+/** An episode of a season download, added before its video is found. */
+data class PendingEpisode(
+    val mediaId: Int,
+    val mediaType: MediaType,
+    val title: String,
+    val season: Int,
+    val episode: Int,
+    val episodeTitle: String?,
+    val posterUrl: String?,
+    val backdropUrl: String?,
+    val totalEpisodesInSeason: Int,
+    /** Looked for already without luck: added as failed. */
+    val notFound: Boolean = false
+)
+
 class DownloadRepository private constructor(private val context: Context) {
 
     val dao: DownloadDao = AppDatabase.getInstance(context).downloadDao()
@@ -83,8 +98,11 @@ class DownloadRepository private constructor(private val context: Context) {
         rootDir.walkBottomUp().filter { it.isFile }.sumOf { it.length() }
     }
 
-    /** Adds [request] to the queue. Subtitles and the poster are saved alongside, in the background. */
-    suspend fun enqueue(request: DownloadRequest): DownloadEntity {
+    /**
+     * Adds [request] to the queue. Subtitles and the poster are saved alongside, in the
+     * background. [createdAt] sets its place in the queue: the oldest downloads first.
+     */
+    suspend fun enqueue(request: DownloadRequest, createdAt: Long = System.currentTimeMillis()): DownloadEntity {
         val root = File(rootDir, request.key)
         withContext(Dispatchers.IO) {
             // A download of the same title that was deleted or failed starts clean.
@@ -92,6 +110,7 @@ class DownloadRepository private constructor(private val context: Context) {
             root.mkdirs()
         }
         val entity = DownloadEntity(
+            createdAt = createdAt,
             key = request.key,
             mediaId = request.mediaId,
             mediaType = request.mediaType.apiPath,
@@ -123,15 +142,92 @@ class DownloadRepository private constructor(private val context: Context) {
         return entity
     }
 
+    /**
+     * Adds episodes of a season download whose videos are not found yet, in [episodes]
+     * order, after everything already in the queue. Each one is found in the background
+     * on [serverId] first, and downloaded at the quality nearest [height] and [bandwidth].
+     * An episode in [notFound] was looked for already: it is added as failed, to retry.
+     */
+    suspend fun addToFind(
+        episodes: List<PendingEpisode>,
+        serverId: String?,
+        height: Int,
+        bandwidth: Long
+    ) {
+        val start = System.currentTimeMillis()
+        episodes.forEachIndexed { index, episode ->
+            dao.upsert(
+                DownloadEntity(
+                    key = DownloadKeys.of(episode.mediaType, episode.mediaId, episode.season, episode.episode),
+                    mediaId = episode.mediaId,
+                    mediaType = episode.mediaType.apiPath,
+                    title = episode.title,
+                    season = episode.season,
+                    episode = episode.episode,
+                    episodeTitle = episode.episodeTitle,
+                    posterUrl = episode.posterUrl,
+                    backdropUrl = episode.backdropUrl,
+                    totalEpisodesInSeason = episode.totalEpisodesInSeason,
+                    rootPath = File(rootDir, DownloadKeys.of(episode.mediaType, episode.mediaId, episode.season, episode.episode)).absolutePath,
+                    kind = DownloadKind.HLS.name,
+                    sourceUrl = "",
+                    serverId = serverId,
+                    qualityHeight = height,
+                    bandwidth = bandwidth,
+                    status = if (episode.notFound) DownloadStatus.FAILED.name else DownloadStatus.FINDING.name,
+                    errorMessage = if (episode.notFound) NOT_FOUND else null,
+                    // One millisecond apart, so they download in episode order.
+                    createdAt = start + index
+                )
+            )
+        }
+    }
+
+    /**
+     * The video of an episode that was [DownloadStatus.FINDING] was found: it joins the
+     * queue in the place it had. False when it was paused, cancelled or deleted meanwhile.
+     */
+    suspend fun enqueueFound(request: DownloadRequest): Boolean {
+        val item = dao.get(request.key) ?: return false
+        if (item.statusValue != DownloadStatus.FINDING) return false
+        enqueue(request, createdAt = item.createdAt)
+        return true
+    }
+
+    /** An episode's video could not be found, or does not fit: it fails, to retry later. */
+    suspend fun failFinding(key: String, message: String) {
+        dao.changeStatus(key, DownloadStatus.FINDING.name, DownloadStatus.FAILED.name, message)
+    }
+
     suspend fun pause(key: String) {
         dao.changeStatus(key, DownloadStatus.DOWNLOADING.name, DownloadStatus.PAUSED.name)
         dao.changeStatus(key, DownloadStatus.QUEUED.name, DownloadStatus.PAUSED.name)
+        dao.changeStatus(key, DownloadStatus.FINDING.name, DownloadStatus.PAUSED.name)
     }
 
+    /** Pauses every download, so none starts next. */
+    suspend fun pauseAll() {
+        dao.pauseAll()
+    }
+
+    suspend fun resumeAll() {
+        if (dao.resumeAll() > 0) schedule()
+    }
+
+    /** Stops a download and keeps it in the list as cancelled. A running one stops within a second. */
+    suspend fun cancel(key: String) {
+        val item = dao.get(key) ?: return
+        if (item.statusValue.isActive || item.statusValue == DownloadStatus.PAUSED) {
+            dao.changeStatus(key, item.status, DownloadStatus.CANCELLED.name)
+        }
+    }
+
+    /** Goes on with a paused, failed or cancelled download: from the queue, or by finding its video first. */
     suspend fun resume(key: String) {
         val item = dao.get(key) ?: return
-        if (item.statusValue in setOf(DownloadStatus.PAUSED, DownloadStatus.FAILED)) {
-            dao.setStatus(key, DownloadStatus.QUEUED.name)
+        if (item.statusValue in setOf(DownloadStatus.PAUSED, DownloadStatus.FAILED, DownloadStatus.CANCELLED)) {
+            val next = if (item.sourceUrl.isBlank()) DownloadStatus.FINDING else DownloadStatus.QUEUED
+            dao.changeStatus(key, item.status, next.name)
             schedule()
         }
     }
@@ -256,6 +352,10 @@ class DownloadRepository private constructor(private val context: Context) {
         private const val WORK_NAME = "downloads"
         private const val KEY_WIFI_ONLY = "wifi_only"
         private const val POSTER = "poster.jpg"
+
+        /** Why an episode of a season download failed, shown after "Failed:". */
+        const val NOT_FOUND = "the video was not found on any server"
+        const val NO_SPACE = "not enough space on this phone"
 
         @Volatile
         private var instance: DownloadRepository? = null

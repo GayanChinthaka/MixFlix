@@ -10,6 +10,12 @@ import com.pokerlanka.mixflix.core.model.MediaType
 import kotlinx.coroutines.flow.Flow
 
 enum class DownloadStatus {
+    /**
+     * An episode of a season download whose video is not found yet. While the app is open
+     * it looks for the video in the background, then the episode joins the queue.
+     */
+    FINDING,
+
     /** Waiting for its turn, or for the network the settings allow. */
     QUEUED,
     DOWNLOADING,
@@ -21,7 +27,13 @@ enum class DownloadStatus {
     FAILED,
 
     /** Deleted while downloading: the download stops, then its files and row are removed. */
-    REMOVING
+    REMOVING,
+
+    /** Stopped by the viewer. Kept in the list, with what it saved, until it is retried or deleted. */
+    CANCELLED;
+
+    /** Downloading, waiting for its turn, or waiting for its video to be found. */
+    val isActive: Boolean get() = this == FINDING || this == QUEUED || this == DOWNLOADING
 }
 
 /** HLS: a playlist and many small pieces. MP4: one file. */
@@ -154,6 +166,13 @@ interface DownloadDao {
     /** A download the app was stopped in the middle of goes back in the queue. */
     @Query("UPDATE downloads SET status = 'QUEUED' WHERE status = 'DOWNLOADING'")
     suspend fun requeueInterrupted()
+
+    @Query("UPDATE downloads SET status = 'PAUSED' WHERE status IN ('FINDING', 'QUEUED', 'DOWNLOADING')")
+    suspend fun pauseAll(): Int
+
+    /** Paused ones go on: back in the queue, or back to being found when they have no video yet. */
+    @Query("UPDATE downloads SET status = CASE WHEN sourceUrl = '' THEN 'FINDING' ELSE 'QUEUED' END WHERE status = 'PAUSED'")
+    suspend fun resumeAll(): Int
 
     @Query("DELETE FROM downloads WHERE `key` = :key")
     suspend fun delete(key: String)

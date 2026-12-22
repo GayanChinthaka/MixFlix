@@ -42,7 +42,11 @@ data class Episode(
     val name: String,
     val overview: String,
     val stillUrl: String?,
-    val runtimeMinutes: Int?
+    val runtimeMinutes: Int?,
+    /** "yyyy-MM-dd", or empty when TMDB has no date. */
+    val airDate: String = "",
+    /** TMDB score out of 10; 0 when nobody rated it. */
+    val rating: Double = 0.0
 )
 
 data class MediaDetails(

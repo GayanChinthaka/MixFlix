@@ -197,7 +197,9 @@ data class TmdbEpisodeDto(
     val name: String? = null,
     val overview: String? = null,
     @SerializedName("still_path") val stillPath: String? = null,
-    val runtime: Int? = null
+    val runtime: Int? = null,
+    @SerializedName("air_date") val airDate: String? = null,
+    @SerializedName("vote_average") val voteAverage: Double? = null
 )
 
 data class TmdbSeasonDto(
@@ -441,7 +443,9 @@ class TmdbRepository(
                 name = ep.name ?: "Episode ${ep.episodeNumber}",
                 overview = ep.overview.orEmpty(),
                 stillUrl = ep.stillPath?.let { "$stillBase$it" },
-                runtimeMinutes = ep.runtime
+                runtimeMinutes = ep.runtime,
+                airDate = ep.airDate.orEmpty(),
+                rating = ep.voteAverage ?: 0.0
             )
         }
 

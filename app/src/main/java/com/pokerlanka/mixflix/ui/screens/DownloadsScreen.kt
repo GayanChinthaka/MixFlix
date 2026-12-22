@@ -21,12 +21,14 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Cast
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.Wifi
 import androidx.compose.material.icons.filled.WifiOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
@@ -46,6 +48,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
@@ -84,9 +87,14 @@ fun DownloadsScreen(
     onPlayOnTv: ((DownloadEntity) -> Unit)?,
     onPause: (DownloadEntity) -> Unit,
     onResume: (DownloadEntity) -> Unit,
+    onCancel: (DownloadEntity) -> Unit,
+    onPauseAll: () -> Unit,
+    onResumeAll: () -> Unit,
     onFindAgain: (DownloadEntity) -> Unit,
     onDelete: (DownloadEntity) -> Unit,
-    onDeleteAll: () -> Unit
+    onDeleteAll: () -> Unit,
+    /** The download whose video is being found in the background now, if any. */
+    findingKey: String? = null
 ) {
     val context = LocalContext.current
     fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
@@ -119,21 +127,54 @@ fun DownloadsScreen(
                         Text(stringResource(R.string.downloads_offline_notice), color = TextSecondary, fontSize = 13.sp)
                     }
                 }
-                Spacer(Modifier.height(12.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(stringResource(R.string.downloads_wifi_only), color = TextPrimary, fontSize = 15.sp)
-                        Text(stringResource(R.string.downloads_wifi_only_hint), color = TextMuted, fontSize = 12.sp)
-                    }
+                Spacer(Modifier.height(4.dp))
+                // One short line: the whole row turns the setting on and off.
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onSetWifiOnly(!wifiOnly) }
+                ) {
+                    Icon(Icons.Default.Wifi, contentDescription = null, tint = TextSecondary, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        stringResource(R.string.downloads_wifi_only),
+                        color = TextPrimary,
+                        fontSize = 14.sp,
+                        modifier = Modifier.weight(1f)
+                    )
                     Switch(
                         checked = wifiOnly,
                         onCheckedChange = onSetWifiOnly,
-                        colors = SwitchDefaults.colors(checkedTrackColor = MoviepireRed)
+                        colors = SwitchDefaults.colors(checkedTrackColor = MoviepireRed),
+                        modifier = Modifier.scale(0.8f)
                     )
                 }
                 if (downloads.isNotEmpty()) {
-                    TextButton(onClick = { confirmDeleteAll = true }, contentPadding = PaddingValues(0.dp)) {
-                        Text(stringResource(R.string.downloads_delete_all), color = MoviepireRed)
+                    // Pause all stops the whole queue: no other download starts in its place.
+                    val anyActive = downloads.any { it.statusValue.isActive }
+                    val anyPaused = downloads.any { it.statusValue == DownloadStatus.PAUSED }
+                    Row(horizontalArrangement = Arrangement.spacedBy(16.dp), verticalAlignment = Alignment.CenterVertically) {
+                        if (anyActive) {
+                            TextButton(onClick = onPauseAll, contentPadding = PaddingValues(0.dp)) {
+                                Icon(Icons.Default.Pause, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.downloads_pause_all), color = TextPrimary)
+                            }
+                        }
+                        if (anyPaused) {
+                            TextButton(onClick = onResumeAll, contentPadding = PaddingValues(0.dp)) {
+                                Icon(Icons.Default.PlayArrow, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(4.dp))
+                                Text(stringResource(R.string.downloads_resume_all), color = TextPrimary)
+                            }
+                        }
+                        TextButton(onClick = { confirmDeleteAll = true }, contentPadding = PaddingValues(0.dp)) {
+                            Text(stringResource(R.string.downloads_delete_all), color = MoviepireRed)
+                        }
+                    }
+                    if (downloads.any { it.statusValue == DownloadStatus.FINDING }) {
+                        Text(stringResource(R.string.downloads_finding_hint), color = TextMuted, fontSize = 12.sp)
                     }
                 }
             }
@@ -161,6 +202,7 @@ fun DownloadsScreen(
         items(ordered, key = { it.key }) { item ->
             DownloadRow(
                 item = item,
+                isBeingFound = item.key == findingKey,
                 poster = posterFile(item),
                 wifiOnly = wifiOnly,
                 sizeText = ::size,
@@ -168,6 +210,7 @@ fun DownloadsScreen(
                 onPlayOnTv = onPlayOnTv?.let { send -> { send(item) } },
                 onPause = { onPause(item) },
                 onResume = { onResume(item) },
+                onCancel = { onCancel(item) },
                 onFindAgain = { onFindAgain(item) },
                 onDelete = { confirmDelete = item }
             )
@@ -207,6 +250,7 @@ private fun DownloadEntity.displayName(): String = episodeTitle?.let { "$title Â
 @Composable
 private fun DownloadRow(
     item: DownloadEntity,
+    isBeingFound: Boolean,
     poster: File?,
     wifiOnly: Boolean,
     sizeText: (Long) -> String,
@@ -214,6 +258,7 @@ private fun DownloadRow(
     onPlayOnTv: (() -> Unit)?,
     onPause: () -> Unit,
     onResume: () -> Unit,
+    onCancel: () -> Unit,
     onFindAgain: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -261,6 +306,10 @@ private fun DownloadRow(
                     DownloadStatus.FAILED -> item.errorMessage?.let { stringResource(R.string.downloads_status_failed, it) }
                         ?: stringResource(R.string.downloads_status_failed_unknown)
                     DownloadStatus.REMOVING -> stringResource(R.string.downloads_status_removing)
+                    DownloadStatus.FINDING -> stringResource(
+                        if (isBeingFound) R.string.downloads_status_finding_now else R.string.downloads_status_finding
+                    )
+                    DownloadStatus.CANCELLED -> stringResource(R.string.downloads_status_cancelled)
                 }
                 Text(
                     statusText,
@@ -273,17 +322,19 @@ private fun DownloadRow(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
-                if (status == DownloadStatus.DOWNLOADING || status == DownloadStatus.PAUSED || status == DownloadStatus.QUEUED) {
+                if (status == DownloadStatus.DOWNLOADING || status == DownloadStatus.PAUSED || status == DownloadStatus.QUEUED ||
+                    (status == DownloadStatus.FINDING && isBeingFound)
+                ) {
                     Spacer(Modifier.height(6.dp))
                     val progress = item.progress
-                    if (progress != null && status != DownloadStatus.QUEUED) {
+                    if (progress != null && status != DownloadStatus.QUEUED && status != DownloadStatus.FINDING) {
                         LinearProgressIndicator(
                             progress = { progress },
                             color = MoviepireRed,
                             trackColor = TextMuted.copy(alpha = 0.25f),
                             modifier = Modifier.fillMaxWidth()
                         )
-                    } else if (status == DownloadStatus.DOWNLOADING) {
+                    } else if (status == DownloadStatus.DOWNLOADING || status == DownloadStatus.FINDING) {
                         LinearProgressIndicator(color = MoviepireRed, trackColor = TextMuted.copy(alpha = 0.25f), modifier = Modifier.fillMaxWidth())
                     }
                 }
@@ -298,13 +349,13 @@ private fun DownloadRow(
                     DownloadStatus.COMPLETED -> IconButton(onClick = onPlay) {
                         Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.download_action_play), tint = TextPrimary)
                     }
-                    DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED -> IconButton(onClick = onPause) {
+                    DownloadStatus.DOWNLOADING, DownloadStatus.QUEUED, DownloadStatus.FINDING -> IconButton(onClick = onPause) {
                         Icon(Icons.Default.Pause, contentDescription = stringResource(R.string.download_action_pause), tint = TextPrimary)
                     }
                     DownloadStatus.PAUSED -> IconButton(onClick = onResume) {
                         Icon(Icons.Default.PlayArrow, contentDescription = stringResource(R.string.download_action_resume), tint = TextPrimary)
                     }
-                    DownloadStatus.FAILED -> IconButton(onClick = onResume) {
+                    DownloadStatus.FAILED, DownloadStatus.CANCELLED -> IconButton(onClick = onResume) {
                         Icon(Icons.Default.Refresh, contentDescription = stringResource(R.string.download_action_retry), tint = TextPrimary)
                     }
                     DownloadStatus.NEEDS_STREAM -> IconButton(onClick = onFindAgain) {
@@ -312,8 +363,12 @@ private fun DownloadRow(
                     }
                     DownloadStatus.REMOVING -> Unit
                 }
-                if (status != DownloadStatus.REMOVING) {
-                    IconButton(onClick = onDelete) {
+                // A running or paused download is cancelled first; a stopped one can be deleted.
+                when {
+                    status.isActive || status == DownloadStatus.PAUSED -> IconButton(onClick = onCancel) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.download_action_cancel), tint = TextMuted)
+                    }
+                    status != DownloadStatus.REMOVING -> IconButton(onClick = onDelete) {
                         Icon(Icons.Default.Delete, contentDescription = stringResource(R.string.download_action_delete), tint = TextMuted)
                     }
                 }

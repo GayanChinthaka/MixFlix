@@ -18,7 +18,6 @@
     <string name="downloads_title">Downloads</string>
     <string name="downloads_storage">Using %1$s · %2$s free</string>
     <string name="downloads_wifi_only">Download on Wi-Fi only</string>
-    <string name="downloads_wifi_only_hint">Videos are large. Turn this off to also use mobile data.</string>
     <string name="downloads_delete_all">Delete all</string>
     <string name="downloads_delete_all_confirm">Delete all downloads? Their files are removed from this phone.</string>
     <string name="downloads_delete_confirm">Delete %1$s from this phone?</string>
@@ -33,6 +32,21 @@
     <string name="downloads_status_failed">Failed: %1$s</string>
     <string name="downloads_status_failed_unknown">Failed. Tap Retry.</string>
     <string name="downloads_status_removing">Deleting…</string>
+    <string name="downloads_status_finding">Waiting · its video is found when its turn is near</string>
+    <string name="downloads_status_finding_now">Finding the video…</string>
+    <string name="downloads_status_cancelled">Cancelled</string>
+    <string name="downloads_finding_hint">Keep MixFlix open: the next episodes are found while it runs.</string>
+    <string name="downloads_pause_all">Pause all</string>
+    <string name="downloads_resume_all">Resume all</string>
+    <string name="download_action_cancel">Cancel download</string>
+    <string name="details_status_waiting">Waiting</string>
+    <string name="details_status_finding">Finding the video…</string>
+    <string name="details_status_downloading">Downloading %1$d%%</string>
+    <string name="details_status_paused">Paused</string>
+    <string name="details_status_downloaded">Downloaded</string>
+    <string name="details_status_failed">Failed</string>
+    <string name="details_status_cancelled">Cancelled</string>
+    <string name="details_status_expired">Link expired · Find again in Downloads</string>
     <string name="downloads_quality_original">Original quality</string>
     <string name="download_action_play">Play</string>
     <string name="download_action_pause">Pause</string>
@@ -65,6 +79,30 @@
     <string name="download_prepare_found_again">Found the video again. The download goes on.</string>
     <string name="download_queued_toast">Added to Downloads</string>
     <string name="download_player_action">Download</string>
+
+    <!-- Downloading a whole season -->
+    <string name="details_download_season">Download season %1$d</string>
+    <string name="details_season_downloaded">Season %1$d downloaded · watch offline</string>
+    <string name="details_season_in_downloads">Season in Downloads · %1$d of %2$d done</string>
+    <string name="download_season_step">Episode %1$d of %2$d</string>
+    <string name="download_season_nothing_new">Every episode of this season is already in Downloads.</string>
+    <string name="download_season_none_found">None of the episodes of this season were found on any server. Try again later.</string>
+    <plurals name="download_season_quality_count">
+        <item quantity="one">For %1$d episode of season %2$d.</item>
+        <item quantity="other">For all %1$d episodes of season %2$d. They download one at a time, in order.</item>
+    </plurals>
+    <plurals name="download_season_quality_total">
+        <item quantity="one">For %1$d episode of season %2$d: about %3$s.</item>
+        <item quantity="other">For all %1$d episodes of season %2$d: about %3$s in all. They download one at a time, in order.</item>
+    </plurals>
+    <plurals name="download_season_queued_all">
+        <item quantity="one">Added %1$d episode to Downloads</item>
+        <item quantity="other">Added %1$d episodes to Downloads. They download one at a time, in order.</item>
+    </plurals>
+    <plurals name="download_season_queued_some">
+        <item quantity="one">Added %1$d of %2$d episode to Downloads</item>
+        <item quantity="other">Added %1$d of %2$d episodes. The others were not found; retry them in Downloads.</item>
+    </plurals>
 
     <!-- Watching a download on the TV -->
     <string name="watch_on_tv_channel">Watching on TV</string>

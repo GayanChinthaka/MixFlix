@@ -86,6 +86,9 @@
     <string name="trailer_open_elsewhere">Open in another app</string>
     <string name="details_seasons">Seasons</string>
     <string name="details_episode_number_title">%1$d. %2$s</string>
+    <string name="episode_details_series_line">%1$s · Season %2$d · Episode %3$d</string>
+    <string name="episode_details_play">Play Episode</string>
+    <string name="episode_details_no_overview">No story for this episode yet.</string>
 
     <!-- Search -->
     <string name="search_placeholder">Search movies &amp; TV series...</string>

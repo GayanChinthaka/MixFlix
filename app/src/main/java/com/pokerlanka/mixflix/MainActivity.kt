@@ -3,7 +3,9 @@ package com.pokerlanka.mixflix
 import com.pokerlanka.mixflix.core.download.DownloadKeys
 import com.pokerlanka.mixflix.core.download.DownloadStatus
 import com.pokerlanka.mixflix.ui.components.DownloadPrepareHost
+import com.pokerlanka.mixflix.ui.components.StreamFinder
 import com.pokerlanka.mixflix.ui.screens.DownloadsScreen
+import com.pokerlanka.mixflix.ui.screens.episodeLabel
 import com.pokerlanka.mixflix.ui.viewmodel.DownloadTarget
 import com.pokerlanka.mixflix.ui.viewmodel.DownloadsViewModel
 import androidx.compose.material.icons.filled.Download
@@ -284,6 +286,15 @@ private fun MoviepireRoot(
     val downloadFreeBytes by downloadsViewModel.freeBytes.collectAsState()
     val downloadWifiOnly by downloadsViewModel.wifiOnly.collectAsState()
     val prepareState by downloadsViewModel.prepare.collectAsState()
+    val findingKey by downloadsViewModel.findingKey.collectAsState()
+    androidx.compose.runtime.LaunchedEffect(Unit) {
+        downloadsViewModel.setServers { item ->
+            viewModel.serversFor(item.mediaTypeValue, item.mediaId, item.season, item.episode)
+                .sortedByDescending { it.id == item.serverId }
+        }
+    }
+    val toFind by downloadsViewModel.toFind.collectAsState()
+    val findAttempt by downloadsViewModel.findAttempt.collectAsState()
 
     val homeState by viewModel.homeState.collectAsState()
     val serverList by viewModel.serverList.collectAsState()
@@ -332,7 +343,7 @@ private fun MoviepireRoot(
         viewModel.tvSignInResults.collect { Toast.makeText(context, it.message, Toast.LENGTH_LONG).show() }
     }
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        downloadsViewModel.messages.collect { Toast.makeText(context, it, Toast.LENGTH_SHORT).show() }
+        downloadsViewModel.messages.collect { Toast.makeText(context, it.text(context), Toast.LENGTH_LONG).show() }
     }
 
     // Without internet the catalogue cannot load: a phone opens on its downloads instead.
@@ -380,6 +391,20 @@ private fun MoviepireRoot(
         },
         onDismiss = { downloadsViewModel.dismissPrepare() }
     )
+
+    // A season download's next episode: its video is found here, out of sight, while the
+    // app is open, on the server that found the first episode first, one server at a time.
+    toFind?.takeIf { !isTv }?.let { item ->
+        val servers = remember(item.key, findAttempt) { downloadsViewModel.serversFor(item) }
+        StreamFinder(
+            job = item.key to findAttempt,
+            servers = servers,
+            timeoutSeconds = settings.streamTimeoutSeconds,
+            raceSize = 1,
+            onFound = { stream, serverId -> downloadsViewModel.onBackgroundFound(item, stream, serverId) },
+            onFailed = { downloadsViewModel.onBackgroundFailed(item, online = hasInternetNetwork(context)) }
+        )
+    }
 
     // Someone else took over: start them on Home, not on the last person's title or tab.
     var lastSession by remember { mutableStateOf<ActiveSession?>(null) }
@@ -612,6 +637,7 @@ private fun MoviepireRoot(
                 ).show()
             },
             downloads = downloadsByKey,
+            findingKey = findingKey,
             onDownload = if (isTv) null else { details, season, ep, epLabel ->
                 downloadsViewModel.findAndDownload(
                     target = DownloadTarget(
@@ -626,6 +652,24 @@ private fun MoviepireRoot(
                         totalEpisodesInSeason = detailsState.episodes.size.coerceAtLeast(1)
                     ),
                     servers = viewModel.serversFor(details.mediaType, details.id, season, ep)
+                )
+            },
+            onDownloadSeason = if (isTv) null else { details, episodes ->
+                // In list order, so the queue downloads them top to bottom, one at a time.
+                downloadsViewModel.downloadSeason(
+                    episodes.map { ep ->
+                        DownloadTarget(
+                            mediaId = details.id,
+                            mediaType = details.mediaType,
+                            title = details.title,
+                            season = ep.seasonNumber,
+                            episode = ep.episodeNumber,
+                            episodeTitle = episodeLabel(ep),
+                            posterUrl = details.posterUrl,
+                            backdropUrl = details.backdropUrl,
+                            totalEpisodesInSeason = detailsState.episodes.size.coerceAtLeast(1)
+                        ) to viewModel.serversFor(details.mediaType, details.id, ep.seasonNumber, ep.episodeNumber)
+                    }
                 )
             },
             onOpenDownloads = {
@@ -709,6 +753,13 @@ private fun MoviepireRoot(
                         askForNotifications()
                         downloadsViewModel.resume(it.key)
                     },
+                    onCancel = { downloadsViewModel.cancel(it.key) },
+                    onPauseAll = { downloadsViewModel.pauseAll() },
+                    onResumeAll = {
+                        askForNotifications()
+                        downloadsViewModel.resumeAll()
+                    },
+                    findingKey = findingKey,
                     onFindAgain = { item ->
                         downloadsViewModel.findAgain(
                             item,
