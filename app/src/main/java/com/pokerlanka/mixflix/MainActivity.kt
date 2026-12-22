@@ -4,6 +4,7 @@ import com.pokerlanka.mixflix.core.download.DownloadKeys
 import com.pokerlanka.mixflix.core.download.DownloadStatus
 import com.pokerlanka.mixflix.ui.components.DownloadPrepareHost
 import com.pokerlanka.mixflix.ui.components.StreamFinder
+import com.pokerlanka.mixflix.core.account.MyListBackup
 import com.pokerlanka.mixflix.ui.screens.DownloadsScreen
 import com.pokerlanka.mixflix.ui.screens.episodeLabel
 import com.pokerlanka.mixflix.ui.viewmodel.DownloadTarget
@@ -366,6 +367,14 @@ private fun MoviepireRoot(
         }
         onOpenDownloadsHandled()
     }
+
+    // My List to and from a file the viewer chooses.
+    val exportMyList = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument(MyListBackup.MIME_TYPE)
+    ) { uri -> uri?.let { viewModel.exportMyList(it) } }
+    val importMyList = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+    ) { uri -> uri?.let { viewModel.importMyList(it) } }
 
     // Android 13+ asks before an app shows notifications; downloads show their progress in one.
     val notificationPermission = androidx.activity.compose.rememberLauncherForActivityResult(
@@ -732,7 +741,17 @@ private fun MoviepireRoot(
                     onSectionChange = { myListSection = it },
                     onMediaClick = openDetails,
                     onRemoveFromWatchlist = { viewModel.removeFromWatchlist(it) },
-                    onRemoveFromWatched = { viewModel.removeFromWatched(it) }
+                    onRemoveFromWatched = { viewModel.removeFromWatched(it) },
+                    onExport = {
+                        launchFilePicker(context) {
+                            exportMyList.launch("MixFlix-My-List-${com.pokerlanka.mixflix.core.model.ReleaseDates.todayIso()}.json")
+                        }
+                    },
+                    onImport = {
+                        launchFilePicker(context) {
+                            importMyList.launch(arrayOf(MyListBackup.MIME_TYPE, "text/plain", "application/octet-stream"))
+                        }
+                    }
                 )
                 AppTab.DOWNLOADS -> DownloadsScreen(
                     downloads = downloads,
@@ -971,6 +990,15 @@ private fun TvProfileButton(
 }
 
 /** True when Android has a network that says it reaches the internet. Quick: asks no server. */
+/** Opens a file picker; says so when the device has none (some TVs). */
+private fun launchFilePicker(context: android.content.Context, launch: () -> Unit) {
+    try {
+        launch()
+    } catch (e: android.content.ActivityNotFoundException) {
+        Toast.makeText(context, R.string.my_list_no_file_app, Toast.LENGTH_LONG).show()
+    }
+}
+
 private fun hasInternetNetwork(context: android.content.Context): Boolean {
     val cm = context.getSystemService(android.net.ConnectivityManager::class.java) ?: return true
     val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return false

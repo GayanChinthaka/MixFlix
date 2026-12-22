@@ -100,6 +100,15 @@
     <string name="my_list_title">My List</string>
     <string name="my_list_watchlist">Watchlist (%1$d)</string>
     <string name="my_list_watched">Watched (%1$d)</string>
+    <string name="my_list_more">More options</string>
+    <string name="my_list_export">Export My List</string>
+    <string name="my_list_import">Import My List</string>
+    <string name="my_list_exported">My List saved: %1$d in Watchlist, %2$d in Watched.</string>
+    <string name="my_list_export_failed">Could not save the file. Try another place.</string>
+    <string name="my_list_imported">Added %1$d to Watchlist and %2$d to Watched. %3$d were already in your lists.</string>
+    <string name="my_list_import_not_a_list">This file is not a MixFlix My List file.</string>
+    <string name="my_list_import_failed">Could not read the file.</string>
+    <string name="my_list_no_file_app">This device has no app to choose a file.</string>
     <string name="watchlist_empty">Your watchlist is empty. To save a movie or series to watch later, open it and select the bookmark next to its title.</string>
     <string name="watched_empty">Nothing is marked as watched. To mark a movie or series, open it and select the check mark next to its title.</string>
 

@@ -21,6 +21,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bookmark
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.FileDownload
+import androidx.compose.material.icons.filled.FileUpload
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -73,7 +79,11 @@ fun WatchlistScreen(
     onSectionChange: (MyListSection) -> Unit,
     onMediaClick: (Int, MediaType) -> Unit,
     onRemoveFromWatchlist: (String) -> Unit,
-    onRemoveFromWatched: (String) -> Unit
+    onRemoveFromWatched: (String) -> Unit,
+    /** Saves both lists to a file the viewer chooses. */
+    onExport: () -> Unit = {},
+    /** Adds the titles of a file the viewer chooses to both lists. */
+    onImport: () -> Unit = {}
 ) {
     Column(
         modifier = Modifier
@@ -81,12 +91,33 @@ fun WatchlistScreen(
             .background(AppBackground)
             .padding(16.dp)
     ) {
-        Text(
-            text = stringResource(R.string.my_list_title),
-            color = TextPrimary,
-            fontSize = 22.sp,
-            fontWeight = FontWeight.Bold
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.my_list_title),
+                color = TextPrimary,
+                fontSize = 22.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.weight(1f)
+            )
+            var menuOpen by remember { mutableStateOf(false) }
+            Box {
+                IconButton(onClick = { menuOpen = true }) {
+                    Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.my_list_more), tint = TextPrimary)
+                }
+                DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.my_list_export)) },
+                        leadingIcon = { Icon(Icons.Default.FileUpload, contentDescription = null) },
+                        onClick = { menuOpen = false; onExport() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.my_list_import)) },
+                        leadingIcon = { Icon(Icons.Default.FileDownload, contentDescription = null) },
+                        onClick = { menuOpen = false; onImport() }
+                    )
+                }
+            }
+        }
         Spacer(Modifier.height(12.dp))
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             SectionChip(

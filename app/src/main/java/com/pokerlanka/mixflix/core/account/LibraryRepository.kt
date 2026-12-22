@@ -107,6 +107,40 @@ class LibraryRepository(context: Context) {
         sync.removeWatched(profileId, key)
     }
 
+    /** The profile's Watchlist and Watched lists as the text of a My List file, and how many of each. */
+    suspend fun exportLists(profileId: String): Triple<String, Int, Int> {
+        val watchlist = db.watchlistDao().getAllFor(profileId)
+        val watched = db.watchedDao().getAllFor(profileId)
+        return Triple(MyListBackup.encode(watchlist, watched, System.currentTimeMillis()), watchlist.size, watched.size)
+    }
+
+    /**
+     * Adds the titles of a My List file to the profile's lists, and sends them to sync.
+     * Titles already on one of its lists stay as they are: nothing is removed or moved.
+     */
+    suspend fun importLists(profileId: String, file: MyListFile): MyListImport {
+        val plan = db.withTransaction {
+            val listed = db.watchlistDao().getAllFor(profileId).map { it.key } + db.watchedDao().getAllFor(profileId).map { it.key }
+            MyListBackup.plan(file, listed.toSet()).also { plan ->
+                plan.watchlist.forEach { db.watchlistDao().insert(it.toWatchlist(profileId)) }
+                plan.watched.forEach { db.watchedDao().insert(it.toWatched(profileId)) }
+            }
+        }
+        plan.watchlist.forEach { sync.pushWatchlist(it.toWatchlist(profileId)) }
+        plan.watched.forEach { sync.pushWatched(it.toWatched(profileId)) }
+        return plan
+    }
+
+    private fun MyListEntry.toWatchlist(profileId: String) = WatchlistEntity(
+        profileId = profileId, key = key, mediaId = mediaId, mediaType = mediaType, title = title,
+        posterUrl = posterUrl, backdropUrl = backdropUrl, rating = rating, releaseYear = releaseYear, addedAt = addedAt
+    )
+
+    private fun MyListEntry.toWatched(profileId: String) = WatchedEntity(
+        profileId = profileId, key = key, mediaId = mediaId, mediaType = mediaType, title = title,
+        posterUrl = posterUrl, backdropUrl = backdropUrl, rating = rating, releaseYear = releaseYear, watchedAt = addedAt
+    )
+
     /** Saves playback progress. [final] is the last save as the player closes, sent to the cloud at once. */
     suspend fun saveProgress(item: WatchHistoryEntity, final: Boolean) {
         val saved = if (item.posterUrl == null || item.backdropUrl == null) {

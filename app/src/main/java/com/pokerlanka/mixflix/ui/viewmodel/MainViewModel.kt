@@ -13,6 +13,8 @@ import com.pokerlanka.mixflix.core.account.AccountRepository
 import com.pokerlanka.mixflix.core.account.ActiveSession
 import com.pokerlanka.mixflix.core.account.GUEST_PROFILE_ID
 import com.pokerlanka.mixflix.core.account.LibraryRepository
+import com.pokerlanka.mixflix.core.account.MyListBackup
+import com.pokerlanka.mixflix.core.account.MyListFileException
 import com.pokerlanka.mixflix.core.account.SecretCheck
 import com.pokerlanka.mixflix.core.database.AccountEntity
 import com.pokerlanka.mixflix.core.database.ProfileEntity
@@ -148,6 +150,9 @@ data class PlayerSessionState(
 
 private const val TV_CHANNEL_PUBLISH_DEBOUNCE_MS = 2_000L
 private const val SEARCH_DEBOUNCE_MS = 350L
+
+/** A My List file of thousands of titles is well under this. */
+private const val MY_LIST_MAX_BYTES = 5 * 1024 * 1024
 
 /** How long the TV waits for MixFlix to come to the front for a phone's video. */
 private const val SHOW_PHONE_VIDEO_WAIT_MS = 3_000L
@@ -683,6 +688,69 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             suspendRunCatching { library.removeFromWatched(profileId, key) }
                 .onFailure { AppLog.e("Could not remove $key from the Watched list", it) }
         }
+    }
+
+    /** Saves the profile's Watchlist and Watched lists to [uri], a file the viewer chose. */
+    fun exportMyList(uri: android.net.Uri) {
+        val profileId = activeProfileId.value
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            suspendRunCatching {
+                val (text, watchlistCount, watchedCount) = library.exportLists(profileId)
+                withContext(Dispatchers.IO) {
+                    app.contentResolver.openOutputStream(uri, "wt")?.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                        ?: throw java.io.IOException("could not open the file")
+                }
+                watchlistCount to watchedCount
+            }.onSuccess { (watchlistCount, watchedCount) ->
+                AppLog.i("My List exported: $watchlistCount on the watchlist, $watchedCount watched")
+                _notices.tryEmit(app.getString(R.string.my_list_exported, watchlistCount, watchedCount))
+            }.onFailure {
+                AppLog.e("Could not export My List", it)
+                _notices.tryEmit(app.getString(R.string.my_list_export_failed))
+            }
+        }
+    }
+
+    /** Adds the titles of the My List file at [uri] to the profile's lists. */
+    fun importMyList(uri: android.net.Uri) {
+        val profileId = activeProfileId.value
+        val app = getApplication<Application>()
+        viewModelScope.launch {
+            suspendRunCatching {
+                val text = withContext(Dispatchers.IO) {
+                    app.contentResolver.openInputStream(uri)?.use { input ->
+                        // A My List file is small: anything this large is not one.
+                        val bytes = input.readNBytesCompat(MY_LIST_MAX_BYTES + 1)
+                        if (bytes.size > MY_LIST_MAX_BYTES) throw MyListFileException("the file is too large")
+                        bytes.toString(Charsets.UTF_8)
+                    } ?: throw java.io.IOException("could not open the file")
+                }
+                library.importLists(profileId, MyListBackup.decode(text))
+            }.onSuccess { result ->
+                AppLog.i("My List imported: ${result.watchlist.size} to the watchlist, ${result.watched.size} watched, ${result.alreadyListed} already listed")
+                _notices.tryEmit(
+                    app.getString(R.string.my_list_imported, result.watchlist.size, result.watched.size, result.alreadyListed)
+                )
+            }.onFailure {
+                AppLog.e("Could not import My List", it)
+                _notices.tryEmit(
+                    app.getString(if (it is MyListFileException) R.string.my_list_import_not_a_list else R.string.my_list_import_failed)
+                )
+            }
+        }
+    }
+
+    /** Reads at most [limit] bytes. */
+    private fun java.io.InputStream.readNBytesCompat(limit: Int): ByteArray {
+        val out = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8 * 1024)
+        while (out.size() < limit) {
+            val read = read(buffer, 0, minOf(buffer.size, limit - out.size()))
+            if (read < 0) break
+            out.write(buffer, 0, read)
+        }
+        return out.toByteArray()
     }
 
     /**
