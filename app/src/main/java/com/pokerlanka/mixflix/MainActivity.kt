@@ -300,6 +300,7 @@ private fun MoviepireRoot(
     val serverList by viewModel.serverList.collectAsState()
     val serverStats by viewModel.serverStats.collectAsState()
     val history by viewModel.watchHistory.collectAsState()
+    val continueWatching by viewModel.continueWatching.collectAsState()
     val watchlist by viewModel.watchlist.collectAsState()
     val watched by viewModel.watched.collectAsState()
     val searchQuery by viewModel.searchQuery.collectAsState()
@@ -690,7 +691,7 @@ private fun MoviepireRoot(
             when (currentTab) {
                 AppTab.HOME -> HomeScreen(
                     state = homeState,
-                    history = history,
+                    history = continueWatching,
                     isTv = isTv,
                     onMediaClick = openDetails,
                     onPlayMovie = { item ->

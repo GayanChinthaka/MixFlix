@@ -234,13 +234,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Continue Watching for the Android TV home row: the profile in use, or Guest's. A
      * profile with a PIN shows Guest's instead, so the row doesn't show what the PIN hides.
      */
-    private val tvRowHistory: Flow<List<WatchHistoryEntity>> =
+    private val tvRowProfileId: Flow<String> =
         combine(_session, accountRepo.profiles) { session, profiles ->
             val member = (session as? ActiveSession.Member)?.profileId
             profiles.firstOrNull { it.id == member && it.pinHash == null }?.id ?: GUEST_PROFILE_ID
-        }
-            .distinctUntilChanged()
-            .flatMapLatest { id -> library.history(id) }
+        }.distinctUntilChanged()
+
+    private val tvRowHistory: Flow<List<WatchHistoryEntity>> = tvRowProfileId.flatMapLatest { id -> library.history(id) }
+
+    /** What that same profile marked as watched, left out of the Android TV home rows. */
+    private val tvRowWatched: Flow<Set<String>> =
+        tvRowProfileId.flatMapLatest { id -> library.watched(id) }.map { list -> list.map { it.key }.toSet() }
+
+    /** Keys ("movie_603") of the titles the profile in use marked as watched. */
+    private val watchedKeys: Flow<Set<String>> =
+        activeProfileId.flatMapLatest { id -> library.watched(id) }.map { list -> list.map { it.key }.toSet() }
+
+    /** Continue Watching on Home: the watch history without the titles marked as watched. */
+    val continueWatching: StateFlow<List<WatchHistoryEntity>> =
+        combine(watchHistory, watchedKeys) { history, watched -> WatchedFilter.history(history, watched) }
+            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var accountUnlockedUntil = 0L
 
@@ -248,7 +261,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val updateState: StateFlow<UpdateCheckState> = _updateState.asStateFlow()
 
     private val _homeState = MutableStateFlow(HomeUiState())
-    val homeState: StateFlow<HomeUiState> = _homeState.asStateFlow()
+
+    /** The Home rows, without the titles marked as watched. Search still finds those. */
+    val homeState: StateFlow<HomeUiState> = combine(_homeState, watchedKeys) { home, watched -> WatchedFilter.home(home, watched) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, HomeUiState())
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery: StateFlow<String> = _searchQuery.asStateFlow()
@@ -456,8 +472,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             combine(
                 tvRowHistory,
-                _homeState
-            ) { history, home -> history to home }
+                _homeState,
+                tvRowWatched
+            ) { history, home, watched -> WatchedFilter.history(history, watched) to WatchedFilter.home(home, watched) }
                 .filter { (_, home) -> !home.isLoading }
                 .debounce(TV_CHANNEL_PUBLISH_DEBOUNCE_MS)
                 .collect { (history, home) ->
