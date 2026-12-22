@@ -38,6 +38,7 @@ data class SubtitleAdjustment(
     val translateToSinhala: Boolean = false
 ) {
     val isNone: Boolean get() = offsetMs == 0L && speed == SubtitleSpeed.NORMAL && !translateToSinhala
+    val changesTiming: Boolean get() = offsetMs != 0L || speed != SubtitleSpeed.NORMAL
 }
 
 internal data class SubtitleCue(val startMs: Long, val endMs: Long, val text: String)
@@ -83,6 +84,33 @@ internal fun List<SubtitleCue>.textAt(positionMs: Long): String? {
         if (positionMs < cue.endMs) text = if (text == null) cue.text else "$text\n${cue.text}"
     }
     return text
+}
+
+/**
+ * The time in the subtitle file that is on screen at [positionMs] of the video, with the
+ * viewer's timing: lines [offsetMs] later, and stretched by [speed]. The player applies the
+ * timing as it shows the lines, so a change shows at once.
+ */
+internal fun subtitleTimeAt(positionMs: Long, offsetMs: Long, speed: SubtitleSpeed): Long =
+    ((positionMs - offsetMs) / speed.factor).roundToLong()
+
+/** Where in the video [cue] shows, with the viewer's timing. */
+internal fun shownAt(cue: SubtitleCue, offsetMs: Long, speed: SubtitleSpeed): Long =
+    (cue.startMs * speed.factor).roundToLong() + offsetMs
+
+/** The offset that shows [cue] from [positionMs] of the video: the viewer hears it now. */
+internal fun offsetToShowNow(cue: SubtitleCue, positionMs: Long, speed: SubtitleSpeed): Long =
+    positionMs - (cue.startMs * speed.factor).roundToLong()
+
+/**
+ * The lines a viewer may be hearing at [timeMs] of the subtitle file: up to [before] that
+ * started by then (the one on screen among them) and up to [after] still to come, with their
+ * place in [this], which is sorted by start time.
+ */
+internal fun List<SubtitleCue>.linesAround(timeMs: Long, before: Int = 2, after: Int = 3): List<IndexedValue<SubtitleCue>> {
+    var next = binarySearch { if (it.startMs <= timeMs) -1 else 1 }
+    if (next < 0) next = -next - 1
+    return (maxOf(0, next - before) until minOf(size, next + after)).map { IndexedValue(it, this[it]) }
 }
 
 /** Moves and stretches every line. Lines that would end before the film starts are dropped. */

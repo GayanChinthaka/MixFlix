@@ -1,5 +1,22 @@
 package com.pokerlanka.mixflix.core.player
 
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.interaction.DragInteraction
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.ui.window.DialogProperties
+import androidx.compose.ui.window.DialogWindowProvider
+import androidx.compose.runtime.SideEffect
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.onClick
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.Role
+import kotlinx.coroutines.coroutineScope
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import android.os.SystemClock
 import com.pokerlanka.mixflix.core.servers.PlayerServer
 import android.app.Activity
@@ -165,7 +182,6 @@ import kotlinx.coroutines.flow.SharedFlow
 private const val PROGRESS_SAVE_INTERVAL_MS = 10_000L
 private const val INFO_PANEL_TIMEOUT_MS = 8_000L
 private const val GESTURE_INDICATOR_MS = 700L
-private const val SUBTITLE_DELAY_STEP_MS = 500L
 private const val SUBTITLE_NOTICE_MS = 3_000L
 
 /** The result of picking a subtitle, shown to the viewer for a few seconds. */
@@ -510,7 +526,8 @@ fun VideoPlayerScreen(
     var appSubtitleLoadToken by remember { mutableIntStateOf(0) }
     val appSubtitleOptions = (appSubtitles + listOfNotNull(chosenAppSubtitle)).distinctBy { it.url }
 
-    // Retimed or translated copies of subtitles, keyed by the original subtitle's address.
+    // Translated copies of subtitles, keyed by the original subtitle's address. The timing is
+    // not in them: it applies as the lines are shown.
     val subtitleAdjuster = remember {
         SubtitleAdjuster.deleteOldFiles(context)
         SubtitleAdjuster(context)
@@ -519,7 +536,6 @@ fun VideoPlayerScreen(
     var subtitleAdjustments by remember { mutableStateOf<Map<String, SubtitleAdjustment>>(emptyMap()) }
     var isAdjustingSubtitle by remember { mutableStateOf(false) }
     var showSubtitleOptions by remember { mutableStateOf(false) }
-    var showSubtitleList by remember { mutableStateOf(false) }
     val coroutineScope = rememberCoroutineScope()
 
     /**
@@ -558,6 +574,21 @@ fun VideoPlayerScreen(
         chosenAppSubtitle = null
         appSubtitleCues = emptyList()
         isLoadingAppSubtitle = false
+    }
+
+    /**
+     * A copy of each subtitle the viewer changed, as it shows now (translated and retimed), to
+     * save with a download. A copy that cannot be written is left out.
+     */
+    suspend fun subtitlesAsShown(): List<SubtitleTrack> = subtitleAdjustments.mapNotNull { (url, adjustment) ->
+        val original = appSubtitleOptions.firstOrNull { it.url == url } ?: return@mapNotNull null
+        subtitleAdjuster.adjust(url, adjustment, preparedStream?.headers.orEmpty())?.let { copy ->
+            SubtitleTrack(
+                url = copy,
+                label = original.label,
+                language = if (adjustment.translateToSinhala) "si" else original.language
+            )
+        }
     }
 
     /** Turns off the subtitles inside the video stream. */
@@ -690,14 +721,20 @@ fun VideoPlayerScreen(
         applyDefaultSubtitle()
     }
 
-    // The app's subtitle lines for the playing position, checked ten times a second.
+    // The app's subtitle lines for the playing position, checked ten times a second. The
+    // viewer's timing applies here, so a change shows at once, without loading anything.
+    val appSubtitleTiming = chosenAppSubtitle?.let { subtitleAdjustments[it.url] } ?: SubtitleAdjustment()
     var appSubtitleText by remember { mutableStateOf<String?>(null) }
-    LaunchedEffect(appSubtitleCues) {
-        appSubtitleText = null
+    LaunchedEffect(appSubtitleCues, appSubtitleTiming.offsetMs, appSubtitleTiming.speed) {
         val cues = appSubtitleCues
-        if (cues.isEmpty()) return@LaunchedEffect
+        if (cues.isEmpty()) {
+            appSubtitleText = null
+            return@LaunchedEffect
+        }
         while (true) {
-            appSubtitleText = cues.textAt(exoPlayer.currentPosition)
+            appSubtitleText = cues.textAt(
+                subtitleTimeAt(exoPlayer.currentPosition, appSubtitleTiming.offsetMs, appSubtitleTiming.speed)
+            )
             delay(100L)
         }
     }
@@ -880,8 +917,8 @@ fun VideoPlayerScreen(
         }
     }
 
-    LaunchedEffect(showControls, isPlaying, showQualityMenu, showSubtitleMenu, showSpeedMenu, showSubtitleOptions, showSubtitleList) {
-        if (showControls && isPlaying && !showQualityMenu && !showSubtitleMenu && !showSpeedMenu && !showSubtitleOptions && !showSubtitleList) {
+    LaunchedEffect(showControls, isPlaying, showQualityMenu, showSubtitleMenu, showSpeedMenu, showSubtitleOptions) {
+        if (showControls && isPlaying && !showQualityMenu && !showSubtitleMenu && !showSpeedMenu && !showSubtitleOptions) {
             delay(5000L)
             showControls = false
         }
@@ -982,10 +1019,9 @@ fun VideoPlayerScreen(
                         code == KeyEvent.KEYCODE_BACK -> {
                             when {
                                 showInfo -> showInfo = false
-                                showQualityMenu || showSubtitleMenu || showSpeedMenu || showSubtitleOptions || showSubtitleList -> {
+                                showQualityMenu || showSubtitleMenu || showSpeedMenu || showSubtitleOptions -> {
                                     showQualityMenu = false
                                     showSubtitleMenu = false
-                                    showSubtitleList = false
                                     showSpeedMenu = false
                                     showSubtitleOptions = false
                                 }
@@ -1294,11 +1330,13 @@ fun VideoPlayerScreen(
                             if (onDownload != null && streamSource == StreamSource.ONLINE) {
                                 FocusablePlayerIcon(
                                     onClick = {
-                                        onDownload(
-                                            streamResult,
-                                            (localSubtitles + onlineSubtitles + streamResult.subtitles + adjustedSubtitles.values)
-                                                .distinctBy { it.url }
-                                        )
+                                        coroutineScope.launch {
+                                            onDownload(
+                                                streamResult,
+                                                (localSubtitles + onlineSubtitles + streamResult.subtitles + subtitlesAsShown())
+                                                    .distinctBy { it.url }
+                                            )
+                                        }
                                     },
                                     shape = CircleShape,
                                     modifier = Modifier.size(44.dp)
@@ -1514,6 +1552,7 @@ fun VideoPlayerScreen(
                                 FocusablePlayerPill(
                                     onClick = {
                                         refreshTracksFromPlayer(exoPlayer.currentTracks)
+                                        showControls = false
                                         showSubtitleMenu = true
                                     },
                                     modifier = Modifier
@@ -1721,39 +1760,43 @@ fun VideoPlayerScreen(
         val chosenAdjustment = chosenOriginal?.let { subtitleAdjustments[it.url] } ?: SubtitleAdjustment()
 
         /**
-         * Writes a retimed or translated copy of the chosen subtitle and shows it. The video
-         * keeps playing: only the lines on screen change.
+         * Changes the chosen subtitle's adjustment, read at the time of the call: a held button
+         * calls this faster than the screen redraws.
          */
-        fun applySubtitleAdjustment(adjustment: SubtitleAdjustment) {
+        fun changeSubtitleAdjustment(change: (SubtitleAdjustment) -> SubtitleAdjustment) {
+            val original = chosenAppSubtitle ?: return
+            val next = change(subtitleAdjustments[original.url] ?: SubtitleAdjustment())
+            subtitleAdjustments = if (next.isNone) subtitleAdjustments - original.url
+            else subtitleAdjustments + (original.url to next)
+        }
+
+        /**
+         * Translates the chosen subtitle to Sinhala, or goes back to the original, and shows it.
+         * The video keeps playing: only the lines on screen change. The timing stays.
+         */
+        fun setSubtitleTranslation(translate: Boolean) {
             val original = chosenOriginal ?: return
-            if (adjustment == chosenAdjustment) return
             coroutineScope.launch {
                 isAdjustingSubtitle = true
-                val newTrack = if (adjustment.isNone) {
+                val newTrack = if (!translate) {
                     original
                 } else {
-                    subtitleAdjuster.adjust(original.url, adjustment, preparedStream?.headers.orEmpty())?.let { url ->
-                        SubtitleTrack(
-                            url = url,
-                            label = original.label,
-                            language = if (adjustment.translateToSinhala) "si" else original.language
-                        )
-                    }
+                    subtitleAdjuster.adjust(
+                        original.url,
+                        SubtitleAdjustment(translateToSinhala = true),
+                        preparedStream?.headers.orEmpty()
+                    )?.let { url -> SubtitleTrack(url = url, label = original.label, language = "si") }
                 }
                 isAdjustingSubtitle = false
                 if (newTrack == null) {
-                    Toast.makeText(
-                        context,
-                        if (adjustment.translateToSinhala) R.string.player_subtitle_translate_failed
-                        else R.string.player_subtitle_adjust_failed,
-                        Toast.LENGTH_LONG
-                    ).show()
+                    Toast.makeText(context, R.string.player_subtitle_translate_failed, Toast.LENGTH_LONG).show()
                     return@launch
                 }
-                subtitleAdjustments = if (adjustment.isNone) subtitleAdjustments - original.url
-                else subtitleAdjustments + (original.url to adjustment)
-                adjustedSubtitles = if (adjustment.isNone) adjustedSubtitles - original.url
-                else adjustedSubtitles + (original.url to newTrack)
+                val next = (subtitleAdjustments[original.url] ?: SubtitleAdjustment()).copy(translateToSinhala = translate)
+                subtitleAdjustments = if (next.isNone) subtitleAdjustments - original.url
+                else subtitleAdjustments + (original.url to next)
+                adjustedSubtitles = if (translate) adjustedSubtitles + (original.url to newTrack)
+                else adjustedSubtitles - original.url
                 // The viewer may have chosen another subtitle meanwhile; the copy is kept for later.
                 if (chosenAppSubtitle?.url == original.url) showAppSubtitle(original, announce = true)
             }
@@ -1766,86 +1809,10 @@ fun VideoPlayerScreen(
         }
 
         if (showSubtitleMenu) {
-            val isOn = selectedSubtitleIdx >= 0 || chosenAppSubtitle != null
             val alreadySinhala = chosenOriginal?.language?.lowercase() in setOf("si", "sin")
-            val items = buildList {
-                add(
-                    SubtitleMenuItem(
-                        icon = Icons.Default.Subtitles,
-                        title = stringResource(R.string.player_subtitle_menu_choose),
-                        summary = chosenAppSubtitle?.label
-                            ?: subtitleOptions.getOrNull(selectedSubtitleIdx)?.label
-                            ?: stringResource(R.string.player_menu_subtitles_off)
-                    ) {
-                        showSubtitleMenu = false
-                        showSubtitleList = true
-                    }
-                )
-                add(
-                    SubtitleMenuItem(
-                        icon = Icons.Default.Translate,
-                        title = stringResource(R.string.player_subtitle_translate),
-                        summary = stringResource(
-                            when {
-                                chosenOriginal == null -> R.string.player_subtitle_menu_needs_choice
-                                chosenAdjustment.translateToSinhala -> R.string.player_subtitle_menu_translate_on
-                                alreadySinhala -> R.string.player_subtitle_menu_translate_already
-                                else -> R.string.player_subtitle_menu_translate_off
-                            }
-                        ),
-                        enabled = chosenOriginal != null && (!alreadySinhala || chosenAdjustment.translateToSinhala)
-                    ) {
-                        showSubtitleMenu = false
-                        applySubtitleAdjustment(chosenAdjustment.copy(translateToSinhala = !chosenAdjustment.translateToSinhala))
-                    }
-                )
-                add(
-                    SubtitleMenuItem(
-                        icon = Icons.Default.Schedule,
-                        title = stringResource(R.string.player_subtitle_menu_timing),
-                        summary = when {
-                            chosenOriginal == null -> stringResource(R.string.player_subtitle_menu_needs_choice)
-                            chosenAdjustment.offsetMs != 0L || chosenAdjustment.speed != SubtitleSpeed.NORMAL ->
-                                stringResource(R.string.player_subtitle_menu_timing_changed, "%+.1f".format(chosenAdjustment.offsetMs / 1000.0))
-                            else -> stringResource(R.string.player_subtitle_menu_timing_hint)
-                        },
-                        enabled = chosenOriginal != null
-                    ) {
-                        showSubtitleMenu = false
-                        showSubtitleOptions = true
-                    }
-                )
-                add(
-                    SubtitleMenuItem(
-                        icon = Icons.Default.FolderOpen,
-                        title = stringResource(R.string.player_menu_load_local_subtitle),
-                        summary = stringResource(R.string.player_subtitle_menu_load_hint)
-                    ) {
-                        showSubtitleMenu = false
-                        localSubLauncher.launch(arrayOf("*/*"))
-                    }
-                )
-                if (isOn) {
-                    add(
-                        SubtitleMenuItem(
-                            icon = Icons.Default.ClosedCaptionDisabled,
-                            title = stringResource(R.string.player_subtitle_menu_turn_off),
-                            summary = null
-                        ) {
-                            showSubtitleMenu = false
-                            turnSubtitlesOff()
-                        }
-                    )
-                }
-            }
-            SubtitleMenuDialog(items = items, onDismiss = { showSubtitleMenu = false })
-        }
-
-        if (showSubtitleList) {
-            TrackPickerOverlay(
-                title = stringResource(R.string.player_menu_subtitles_title),
+            SubtitlePanel(
                 // Off, then the subtitles inside the video stream, then those the app found.
-                items = listOf(stringResource(R.string.player_menu_subtitles_off)) + subtitleOptions.map { it.label } +
+                options = listOf(stringResource(R.string.player_menu_subtitles_off)) + subtitleOptions.map { it.label } +
                     appSubtitleOptions.map { it.label },
                 selectedIndex = when {
                     chosenAppSubtitle != null ->
@@ -1854,7 +1821,6 @@ fun VideoPlayerScreen(
                     else -> 0
                 },
                 onSelect = { idx ->
-                    showSubtitleList = false
                     subtitleChoiceMade = true
                     val appIdx = idx - 1 - subtitleOptions.size
                     when {
@@ -1863,18 +1829,45 @@ fun VideoPlayerScreen(
                         else -> selectStreamSubtitle(idx - 1, announce = true)
                     }
                 },
-                onDismiss = { showSubtitleList = false }
+                // Only a subtitle the app shows can be translated, and one in Sinhala needs none.
+                canTranslate = chosenOriginal != null && !alreadySinhala,
+                translated = chosenAdjustment.translateToSinhala,
+                isTranslating = isAdjustingSubtitle,
+                onTranslate = { setSubtitleTranslation(it) },
+                timingSummary = when {
+                    chosenOriginal == null -> stringResource(R.string.player_subtitle_menu_needs_choice)
+                    chosenAdjustment.changesTiming ->
+                        stringResource(R.string.player_subtitle_menu_timing_changed, "%+.1f".format(chosenAdjustment.offsetMs / 1000.0))
+                    else -> stringResource(R.string.player_subtitle_menu_timing_hint)
+                },
+                canFixTiming = chosenOriginal != null,
+                onFixTiming = {
+                    showSubtitleMenu = false
+                    // The picture and the lines stay in view while the timing changes.
+                    showControls = false
+                    showSubtitleOptions = true
+                },
+                onLoadFile = {
+                    showSubtitleMenu = false
+                    localSubLauncher.launch(arrayOf("*/*"))
+                },
+                isTouchMode = isTouchMode,
+                onDismiss = { showSubtitleMenu = false }
             )
         }
 
         if (showSubtitleOptions) {
-            SubtitleOptionsDialog(
+            SubtitleTimingPanel(
                 subtitleLabel = chosenOriginal?.label,
                 adjustment = chosenAdjustment,
-                onApply = { adjustment ->
-                    showSubtitleOptions = false
-                    applySubtitleAdjustment(adjustment)
+                cues = appSubtitleCues,
+                positionMs = { exoPlayer.currentPosition },
+                isTouchMode = isTouchMode,
+                onShift = { deltaMs -> changeSubtitleAdjustment { it.copy(offsetMs = it.offsetMs + deltaMs) } },
+                onLineSpokenNow = { cue ->
+                    changeSubtitleAdjustment { it.copy(offsetMs = offsetToShowNow(cue, exoPlayer.currentPosition, it.speed)) }
                 },
+                onReset = { changeSubtitleAdjustment { it.copy(offsetMs = 0L, speed = SubtitleSpeed.NORMAL) } },
                 onDismiss = { showSubtitleOptions = false }
             )
         }
@@ -2367,81 +2360,506 @@ private fun TrackPickerOverlay(
 }
 
 /**
- * Timing for the chosen subtitle. Changes apply when the viewer presses Apply, because each
- * change reloads the video at the current position.
+ * Timing for the chosen subtitle, on a card at the top of the screen with the video playing
+ * on below it: each change shows at once on the lines. Touch: the buttons move the lines, and
+ * keep moving them while held. Remote: left and right on the time move them 0.1 s, faster
+ * while held. Picking the line being said now moves every line so that one shows now.
  */
 @Composable
-private fun SubtitleOptionsDialog(
+private fun SubtitleTimingPanel(
     subtitleLabel: String?,
     adjustment: SubtitleAdjustment,
-    onApply: (SubtitleAdjustment) -> Unit,
+    cues: List<SubtitleCue>,
+    positionMs: () -> Long,
+    isTouchMode: Boolean,
+    onShift: (Long) -> Unit,
+    onLineSpokenNow: (SubtitleCue) -> Unit,
+    onReset: () -> Unit,
     onDismiss: () -> Unit
 ) {
-    var offsetMs by remember { mutableLongStateOf(adjustment.offsetMs) }
-    var speed by remember { mutableStateOf(adjustment.speed) }
-    val firstFocus = remember { FocusRequester() }
+    val timeFocus = remember { FocusRequester() }
+    val closeFocus = remember { FocusRequester() }
+    // A remote needs a starting point; a touch screen shows no focus.
     LaunchedEffect(Unit) {
+        if (isTouchMode) return@LaunchedEffect
+        delay(60L)
+        runCatching { if (subtitleLabel != null) timeFocus.requestFocus() else closeFocus.requestFocus() }
+    }
+    Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
+        // At the top, so the lines at the bottom stay in view.
+        ClearPanelWindow(android.view.Gravity.TOP or android.view.Gravity.CENTER_HORIZONTAL)
+        Surface(
+            color = TIMING_CARD_COLOR,
+            shape = RoundedCornerShape(20.dp),
+            border = BorderStroke(1.dp, Color.White.copy(alpha = 0.08f)),
+            modifier = Modifier
+                .padding(top = 10.dp, start = 12.dp, end = 12.dp)
+                .widthIn(max = 600.dp)
+                .fillMaxWidth()
+        ) {
+            // Kept low: a phone held sideways is about 360 dp tall, and the lines show at the bottom.
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(start = 16.dp, end = 8.dp, top = 6.dp, bottom = 12.dp)
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    Icon(Icons.Default.Schedule, contentDescription = null, tint = Color.Gray, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        stringResource(R.string.player_subtitle_timing_title),
+                        color = Color.White,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        modifier = Modifier.weight(1f)
+                    )
+                    if (subtitleLabel != null && adjustment.changesTiming) {
+                        PanelTextButton(stringResource(R.string.player_subtitle_reset), onClick = onReset)
+                    }
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(40.dp).focusRequester(closeFocus)) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.player_close), tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                }
+                if (subtitleLabel == null) {
+                    Text(stringResource(R.string.player_subtitle_options_none), color = Color.LightGray, fontSize = 13.sp, modifier = Modifier.padding(end = 8.dp))
+                    return@Column
+                }
+
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(end = 8.dp)
+                ) {
+                    // A remote moves the lines with left and right on the time instead.
+                    StepButton("−1 s", stringResource(R.string.player_subtitle_step_earlier, "1"), round = false, focusable = isTouchMode) { onShift(-1_000L) }
+                    StepButton("−0.1", stringResource(R.string.player_subtitle_step_earlier, "0.1"), round = true, focusable = isTouchMode) { onShift(-100L) }
+                    SubtitleOffsetStepper(
+                        offsetMs = adjustment.offsetMs,
+                        showArrows = !isTouchMode,
+                        onShift = onShift,
+                        modifier = Modifier.weight(1f).focusRequester(timeFocus)
+                    )
+                    StepButton("+0.1", stringResource(R.string.player_subtitle_step_later, "0.1"), round = true, focusable = isTouchMode) { onShift(100L) }
+                    StepButton("+1 s", stringResource(R.string.player_subtitle_step_later, "1"), round = false, focusable = isTouchMode) { onShift(1_000L) }
+                }
+
+                Spacer(Modifier.height(10.dp))
+                Box(Modifier.padding(end = 8.dp).fillMaxWidth().height(1.dp).background(Color.White.copy(alpha = 0.08f)))
+                Spacer(Modifier.height(10.dp))
+                Text(
+                    stringResource(R.string.player_subtitle_lines_title).uppercase(),
+                    color = Color.Gray,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 0.8.sp
+                )
+                Spacer(Modifier.height(6.dp))
+                SpokenLinePicker(cues = cues, adjustment = adjustment, positionMs = positionMs, onPick = onLineSpokenNow)
+            }
+        }
+    }
+}
+
+/** The timing card: darker than the other panels, so the white lines on it stand out. */
+private val TIMING_CARD_COLOR = Color(0xEB121219)
+
+/**
+ * The offset, large, with what it means below it. With a remote, left and right move the
+ * lines by 0.1 s, and by 0.5 s once the key has been held for a second.
+ */
+@Composable
+private fun SubtitleOffsetStepper(offsetMs: Long, showArrows: Boolean, onShift: (Long) -> Unit, modifier: Modifier = Modifier) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(14.dp)
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .height(50.dp)
+            .clip(shape)
+            .background(if (focused) Color.White.copy(alpha = 0.12f) else Color.Transparent)
+            .border(if (focused) 2.dp else 0.dp, if (focused) Color.White else Color.Transparent, shape)
+            .onFocusChanged { focused = it.isFocused }
+            .onKeyEvent { event ->
+                val native = event.nativeKeyEvent
+                val direction = when (native.keyCode) {
+                    KeyEvent.KEYCODE_DPAD_LEFT -> -1L
+                    KeyEvent.KEYCODE_DPAD_RIGHT -> 1L
+                    else -> return@onKeyEvent false
+                }
+                if (native.action == KeyEvent.ACTION_DOWN) onShift(direction * if (native.repeatCount >= 10) 500L else 100L)
+                true
+            }
+            .focusable()
+            .padding(horizontal = 8.dp)
+    ) {
+        if (showArrows) Text("◀", color = if (focused) Color.White else Color.Gray, fontSize = 12.sp)
+        Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.weight(1f)) {
+            Text(
+                if (offsetMs == 0L) "0.0 s" else "%+.1f s".format(offsetMs / 1000.0),
+                color = Color.White,
+                fontSize = 24.sp,
+                fontWeight = FontWeight.Bold,
+                // Digits of one width, so the number does not jiggle as it changes.
+                style = TextStyle(fontFeatureSettings = "tnum")
+            )
+            Text(
+                stringResource(
+                    when {
+                        offsetMs > 0L -> R.string.player_subtitle_timing_later
+                        offsetMs < 0L -> R.string.player_subtitle_timing_earlier
+                        else -> R.string.player_subtitle_timing_none
+                    }
+                ),
+                color = Color.Gray,
+                fontSize = 11.sp,
+                maxLines = 1
+            )
+        }
+        if (showArrows) Text("▶", color = if (focused) Color.White else Color.Gray, fontSize = 12.sp)
+    }
+}
+
+/**
+ * A step button: [round] for the 0.1 s steps, a pill for the 1 s steps. It steps once on a
+ * tap, and again and again while held, and lights up while pressed.
+ */
+@Composable
+private fun StepButton(label: String, description: String, round: Boolean, focusable: Boolean, onStep: () -> Unit) {
+    val latestStep by rememberUpdatedState(onStep)
+    var focused by remember { mutableStateOf(false) }
+    var pressed by remember { mutableStateOf(false) }
+    val shape = if (round) CircleShape else RoundedCornerShape(50)
+    val fill = when {
+        pressed -> 0.30f
+        focused -> 0.22f
+        round -> 0.12f
+        else -> 0f
+    }
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .then(if (round) Modifier.size(46.dp) else Modifier.height(34.dp).widthIn(min = 54.dp))
+            .clip(shape)
+            .background(Color.White.copy(alpha = fill))
+            .border(
+                width = if (focused) 2.dp else if (round) 0.dp else 1.dp,
+                color = if (focused) Color.White else Color.White.copy(alpha = 0.25f),
+                shape = shape
+            )
+            .focusProperties { canFocus = focusable }
+            .onFocusChanged { focused = it.isFocused }
+            .semantics {
+                contentDescription = description
+                role = Role.Button
+                onClick { latestStep(); true }
+            }
+            .pointerInput(Unit) {
+                detectTapGestures(onPress = {
+                    pressed = true
+                    latestStep()
+                    coroutineScope {
+                        val repeat = launch {
+                            delay(400L)
+                            while (true) {
+                                latestStep()
+                                delay(80L)
+                            }
+                        }
+                        tryAwaitRelease()
+                        repeat.cancel()
+                    }
+                    pressed = false
+                })
+            }
+            .onKeyEvent { event ->
+                val code = event.nativeKeyEvent.keyCode
+                if (code != KeyEvent.KEYCODE_DPAD_CENTER && code != KeyEvent.KEYCODE_ENTER) return@onKeyEvent false
+                if (event.nativeKeyEvent.action == KeyEvent.ACTION_DOWN) latestStep()
+                true
+            }
+            .focusable()
+            .padding(horizontal = if (round) 0.dp else 12.dp)
+    ) {
+        Text(label, color = Color.White, fontSize = if (round) 13.sp else 12.sp, fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** A small text button with a thin outline, for a secondary action such as Reset. */
+@Composable
+private fun PanelTextButton(label: String, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(50)
+    Text(
+        label,
+        color = Color.White,
+        fontSize = 12.sp,
+        fontWeight = FontWeight.SemiBold,
+        modifier = Modifier
+            .clip(shape)
+            .background(if (focused) Color.White.copy(alpha = 0.22f) else Color.Transparent)
+            .border(if (focused) 2.dp else 1.dp, if (focused) Color.White else Color.White.copy(alpha = 0.25f), shape)
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { onClick() }
+            .padding(horizontal = 12.dp, vertical = 6.dp)
+    )
+}
+
+/**
+ * The lines near the playing position, each with when it shows: some already shown, the one
+ * on screen, some still to come. The viewer picks the one being said now. The row keeps the
+ * line on screen in view, until the viewer scrolls it or moves through it with a remote.
+ */
+@Composable
+private fun SpokenLinePicker(
+    cues: List<SubtitleCue>,
+    adjustment: SubtitleAdjustment,
+    positionMs: () -> Long,
+    onPick: (SubtitleCue) -> Unit
+) {
+    var now by remember { mutableLongStateOf(positionMs()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            now = positionMs()
+            delay(250L)
+        }
+    }
+    val fileTime = subtitleTimeAt(now, adjustment.offsetMs, adjustment.speed)
+    val lines = cues.linesAround(fileTime, before = 3, after = 3)
+    if (lines.isEmpty()) {
+        Text(stringResource(R.string.player_subtitle_lines_empty), color = Color.Gray, fontSize = 12.sp)
+        return
+    }
+    val listState = rememberLazyListState()
+    var userScrolled by remember { mutableStateOf(false) }
+    var rowFocused by remember { mutableStateOf(false) }
+    LaunchedEffect(listState) {
+        listState.interactionSource.interactions.collect { if (it is DragInteraction.Start) userScrolled = true }
+    }
+    // The last line shown (or the one on screen) second from the left: one earlier line, then
+    // the lines to come.
+    val lastShown = lines.indexOfLast { it.value.startMs <= fileTime }
+    LaunchedEffect(lines.first().index, lastShown) {
+        if (!userScrolled && !rowFocused) listState.scrollToItem((lastShown - 1).coerceAtLeast(0))
+    }
+    LazyRow(
+        state = listState,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        contentPadding = PaddingValues(end = 8.dp),
+        modifier = Modifier.onFocusChanged { rowFocused = it.hasFocus }
+    ) {
+        items(lines, key = { it.index }) { (_, cue) ->
+            val onScreen = cue.startMs <= fileTime && fileTime < cue.endMs
+            val inSeconds = (shownAt(cue, adjustment.offsetMs, adjustment.speed) - now) / 1000.0
+            LineCard(
+                label = when {
+                    onScreen -> stringResource(R.string.player_subtitle_line_on_screen)
+                    inSeconds < 0 -> stringResource(R.string.player_subtitle_line_ago, "%.1f".format(-inSeconds))
+                    else -> stringResource(R.string.player_subtitle_line_in, "%.1f".format(inSeconds))
+                },
+                text = cue.text.replace(SUBTITLE_TAGS, "").replace('\n', ' '),
+                onScreen = onScreen,
+                onClick = { onPick(cue) }
+            )
+        }
+    }
+}
+
+/** One line in the line picker: when it shows, above its text. The line on screen is red. */
+@Composable
+private fun LineCard(label: String, text: String, onScreen: Boolean, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(12.dp)
+    val red = Color(0xFFE50914)
+    Column(
+        modifier = Modifier
+            .width(196.dp)
+            .height(60.dp)
+            .clip(shape)
+            .background(if (onScreen) red.copy(alpha = 0.18f) else Color.White.copy(alpha = 0.06f))
+            .border(
+                width = if (focused) 2.dp else if (onScreen) 1.dp else 0.dp,
+                color = if (focused) Color.White else if (onScreen) red else Color.Transparent,
+                shape = shape
+            )
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { onClick() }
+            .padding(horizontal = 10.dp, vertical = 7.dp)
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            if (onScreen) {
+                Box(Modifier.size(6.dp).background(red, CircleShape))
+                Spacer(Modifier.width(5.dp))
+            }
+            Text(label, color = if (onScreen) Color(0xFFFF8A8A) else Color.Gray, fontSize = 11.sp, fontWeight = FontWeight.SemiBold)
+        }
+        Spacer(Modifier.height(2.dp))
+        Text(text, color = Color.White, fontSize = 12.sp, lineHeight = 15.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
+    }
+}
+
+/** Formatting tags in subtitle text, such as <i> and {\an8}. */
+private val SUBTITLE_TAGS = Regex("<[^>]+>|\\{\\\\[^}]*\\}")
+
+/** A choice in the timing panel; the selected one has a red border. */
+@Composable
+private fun PanelChip(selected: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier, content: @Composable () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Surface(
+        color = if (focused) Color(0xFF3A3A48) else Color(0xFF26262F),
+        shape = RoundedCornerShape(8.dp),
+        border = when {
+            focused -> BorderStroke(2.dp, Color.White)
+            selected -> BorderStroke(2.dp, Color(0xFFE50914))
+            else -> null
+        },
+        modifier = modifier
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { onClick() }
+    ) {
+        Box(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) { content() }
+    }
+}
+
+/** The colour of the player's panels: dark, and a little see-through. */
+private val PANEL_COLOR = Color(0xF0181822)
+
+/**
+ * Puts the dialog this is called in at [gravity], over a clear picture: the video is not
+ * dimmed, and the system bars stay hidden as in the player.
+ */
+@Composable
+private fun ClearPanelWindow(gravity: Int) {
+    val window = (LocalView.current.parent as? DialogWindowProvider)?.window
+    SideEffect {
+        window?.let { w ->
+            w.setGravity(gravity)
+            w.setDimAmount(0f)
+            WindowCompat.getInsetsController(w, w.decorView).apply {
+                systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                hide(WindowInsetsCompat.Type.systemBars())
+            }
+        }
+    }
+}
+
+/**
+ * The subtitle panel, at the side of the screen with the video playing on beside it: which
+ * subtitle, its language (as it is, or translated to Sinhala), its timing, and a file from
+ * this device. The list of subtitles opens in the same panel.
+ */
+@Composable
+private fun SubtitlePanel(
+    options: List<String>,
+    selectedIndex: Int,
+    onSelect: (Int) -> Unit,
+    canTranslate: Boolean,
+    translated: Boolean,
+    isTranslating: Boolean,
+    onTranslate: (Boolean) -> Unit,
+    timingSummary: String,
+    canFixTiming: Boolean,
+    onFixTiming: () -> Unit,
+    onLoadFile: () -> Unit,
+    isTouchMode: Boolean,
+    onDismiss: () -> Unit
+) {
+    var showList by remember { mutableStateOf(false) }
+    val firstFocus = remember { FocusRequester() }
+    // A remote needs a starting point; a touch screen shows no focus.
+    LaunchedEffect(showList) {
+        if (isTouchMode) return@LaunchedEffect
         delay(60L)
         runCatching { firstFocus.requestFocus() }
     }
-    Dialog(onDismissRequest = onDismiss) {
+    Dialog(
+        onDismissRequest = { if (showList) showList = false else onDismiss() },
+        properties = DialogProperties(usePlatformDefaultWidth = false)
+    ) {
+        ClearPanelWindow(android.view.Gravity.END or android.view.Gravity.CENTER_VERTICAL)
         Surface(
-            color = Color(0xFF181822),
+            color = PANEL_COLOR,
             shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.width(360.dp)
+            modifier = Modifier.padding(12.dp).width(256.dp)
         ) {
-            Column(modifier = Modifier.padding(16.dp)) {
-                Text(stringResource(R.string.player_subtitle_options_title), color = Color.White, fontWeight = FontWeight.Bold, fontSize = 16.sp)
-                if (subtitleLabel == null) {
-                    Spacer(Modifier.height(10.dp))
-                    Text(stringResource(R.string.player_subtitle_options_none), color = Color.LightGray, fontSize = 13.sp)
-                    Spacer(Modifier.height(12.dp))
-                    OptionButton(stringResource(R.string.player_close), Modifier.focusRequester(firstFocus).fillMaxWidth(), onClick = onDismiss)
-                    return@Column
-                }
-                Text(subtitleLabel, color = Color.Gray, fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                // The settings scroll; Reset and Apply stay on screen below them.
-                Column(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .verticalScroll(rememberScrollState())
-                ) {
-
-                Spacer(Modifier.height(14.dp))
-                Text(stringResource(R.string.player_subtitle_delay), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                Spacer(Modifier.height(6.dp))
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    OptionButton("−", Modifier.focusRequester(firstFocus).width(56.dp)) { offsetMs -= SUBTITLE_DELAY_STEP_MS }
-                    Text(
-                        stringResource(R.string.player_subtitle_delay_value, "%+.1f".format(offsetMs / 1000.0)),
-                        color = Color.White,
-                        fontSize = 15.sp,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.weight(1f)
-                    )
-                    OptionButton("+", Modifier.width(56.dp)) { offsetMs += SUBTITLE_DELAY_STEP_MS }
-                }
-                Text(stringResource(R.string.player_subtitle_delay_hint), color = Color.Gray, fontSize = 11.sp)
-
-                Spacer(Modifier.height(14.dp))
-                Text(stringResource(R.string.player_subtitle_speed), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
-                listOf(
-                    SubtitleSpeed.NORMAL to R.string.player_subtitle_speed_normal,
-                    SubtitleSpeed.SLOWER to R.string.player_subtitle_speed_slower,
-                    SubtitleSpeed.FASTER to R.string.player_subtitle_speed_faster
-                ).forEach { (option, label) ->
-                    OptionRow(stringResource(label), selected = speed == option) { speed = option }
-                }
-                }
-
-                Spacer(Modifier.height(14.dp))
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    OptionButton(stringResource(R.string.player_subtitle_reset), Modifier.weight(1f)) {
-                        offsetMs = 0L
-                        speed = SubtitleSpeed.NORMAL
+            Column(Modifier.padding(vertical = 4.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.padding(horizontal = 4.dp)) {
+                    if (showList) {
+                        IconButton(onClick = { showList = false }, modifier = Modifier.size(36.dp)) {
+                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = Color.White, modifier = Modifier.size(20.dp))
+                        }
                     }
-                    OptionButton(stringResource(R.string.player_subtitle_apply), Modifier.weight(1f), primary = true) {
-                        onApply(adjustment.copy(offsetMs = offsetMs, speed = speed))
+                    Text(
+                        stringResource(if (showList) R.string.player_subtitle_menu_choose else R.string.player_subtitle_menu_title),
+                        color = Color.White,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 14.sp,
+                        modifier = Modifier.weight(1f).padding(start = if (showList) 0.dp else 12.dp)
+                    )
+                    IconButton(onClick = onDismiss, modifier = Modifier.size(36.dp)) {
+                        Icon(Icons.Default.Close, contentDescription = stringResource(R.string.player_close), tint = Color.White, modifier = Modifier.size(20.dp))
+                    }
+                }
+                if (showList) {
+                    val listState = rememberLazyListState(initialFirstVisibleItemIndex = (selectedIndex - 1).coerceAtLeast(0))
+                    LazyColumn(state = listState, modifier = Modifier.weight(1f, fill = false).heightIn(max = 260.dp)) {
+                        itemsIndexed(options) { idx, label ->
+                            PanelRadioRow(
+                                label = label,
+                                selected = idx == selectedIndex,
+                                modifier = if (idx == selectedIndex.coerceAtLeast(0)) Modifier.focusRequester(firstFocus) else Modifier
+                            ) {
+                                onSelect(idx)
+                                showList = false
+                            }
+                        }
+                    }
+                } else {
+                    Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState())) {
+                        PanelRow(
+                            title = stringResource(R.string.player_subtitle_row_subtitle),
+                            value = options.getOrNull(selectedIndex) ?: options.first(),
+                            modifier = Modifier.focusRequester(firstFocus),
+                            onClick = { showList = true }
+                        )
+                        if (canTranslate) {
+                            Column(Modifier.padding(horizontal = 18.dp, vertical = 4.dp)) {
+                                Text(stringResource(R.string.player_subtitle_language), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+                                Spacer(Modifier.height(4.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(false to R.string.player_subtitle_language_original, true to R.string.player_subtitle_language_sinhala)
+                                        .forEach { (sinhala, label) ->
+                                            PanelChip(
+                                                selected = translated == sinhala,
+                                                onClick = { if (translated != sinhala && !isTranslating) onTranslate(sinhala) },
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Text(
+                                                    stringResource(label),
+                                                    color = Color.White,
+                                                    fontSize = 12.sp,
+                                                    textAlign = TextAlign.Center,
+                                                    modifier = Modifier.fillMaxWidth()
+                                                )
+                                            }
+                                        }
+                                }
+                                if (isTranslating) {
+                                    Text(stringResource(R.string.player_subtitle_translating), color = Color.Gray, fontSize = 11.sp)
+                                }
+                            }
+                        }
+                        PanelRow(
+                            title = stringResource(R.string.player_subtitle_menu_timing),
+                            value = timingSummary,
+                            enabled = canFixTiming,
+                            onClick = onFixTiming
+                        )
+                        PanelRow(
+                            title = stringResource(R.string.player_menu_load_local_subtitle),
+                            value = stringResource(R.string.player_subtitle_menu_load_hint),
+                            onClick = onLoadFile
+                        )
                     }
                 }
             }
@@ -2449,66 +2867,48 @@ private fun SubtitleOptionsDialog(
     }
 }
 
-private class SubtitleMenuItem(
-    val icon: ImageVector,
-    val title: String,
-    val summary: String?,
-    val enabled: Boolean = true,
-    val onClick: () -> Unit
-)
-
-/** The short menu behind the subtitle button. */
+/** A row of a player panel that opens something: a title, its current value, and an arrow. */
 @Composable
-private fun SubtitleMenuDialog(items: List<SubtitleMenuItem>, onDismiss: () -> Unit) {
-    val firstFocus = remember { FocusRequester() }
-    LaunchedEffect(Unit) {
-        delay(60L)
-        runCatching { firstFocus.requestFocus() }
-    }
-    Dialog(onDismissRequest = onDismiss) {
-        Surface(
-            color = Color(0xFF181822),
-            shape = RoundedCornerShape(14.dp),
-            modifier = Modifier.width(340.dp)
-        ) {
-            Column(
-                modifier = Modifier
-                    .padding(vertical = 12.dp)
-                    .verticalScroll(rememberScrollState())
-            ) {
-                Text(
-                    stringResource(R.string.player_subtitle_menu_title),
-                    color = Color.White,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
-                )
-                items.forEachIndexed { idx, item ->
-                    var focused by remember { mutableStateOf(false) }
-                    val alpha = if (item.enabled) 1f else 0.45f
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .then(if (idx == 0) Modifier.focusRequester(firstFocus) else Modifier)
-                            .padding(horizontal = 8.dp)
-                            .background(if (focused) Color.White.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(8.dp))
-                            .onFocusChanged { focused = it.isFocused }
-                            .clickable(enabled = item.enabled) { item.onClick() }
-                            .padding(horizontal = 10.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Icon(item.icon, contentDescription = null, tint = Color.White.copy(alpha = alpha), modifier = Modifier.size(22.dp))
-                        Spacer(Modifier.width(14.dp))
-                        Column {
-                            Text(item.title, color = Color.White.copy(alpha = alpha), fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
-                            item.summary?.let {
-                                Text(it, color = Color.Gray.copy(alpha = alpha), fontSize = 12.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                            }
-                        }
-                    }
-                }
+private fun PanelRow(title: String, value: String?, modifier: Modifier = Modifier, enabled: Boolean = true, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    val alpha = if (enabled) 1f else 0.45f
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .background(if (focused) Color.White.copy(alpha = 0.16f) else Color.Transparent, RoundedCornerShape(8.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .clickable(enabled = enabled) { onClick() }
+            .padding(horizontal = 10.dp, vertical = 6.dp)
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title, color = Color.White.copy(alpha = alpha), fontSize = 13.sp, fontWeight = FontWeight.SemiBold)
+            value?.let {
+                Text(it, color = Color.Gray.copy(alpha = alpha), fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             }
         }
+        Icon(Icons.Default.ChevronRight, contentDescription = null, tint = Color.Gray.copy(alpha = alpha), modifier = Modifier.size(20.dp))
+    }
+}
+
+/** A choice in a player panel's list, with a radio button. */
+@Composable
+private fun PanelRadioRow(label: String, selected: Boolean, modifier: Modifier = Modifier, onClick: () -> Unit) {
+    var focused by remember { mutableStateOf(false) }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(horizontal = 8.dp)
+            .background(if (focused) Color.White.copy(alpha = 0.16f) else Color.Transparent, RoundedCornerShape(8.dp))
+            .onFocusChanged { focused = it.isFocused }
+            .clickable { onClick() }
+            .padding(horizontal = 6.dp, vertical = 6.dp)
+    ) {
+        RadioButton(selected = selected, onClick = null, colors = RadioButtonDefaults.colors(selectedColor = Color(0xFFE50914)))
+        Spacer(Modifier.width(8.dp))
+        Text(label, color = Color.White, fontSize = 12.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
     }
 }
 
@@ -2569,54 +2969,6 @@ private val LOADED_COLOR = Color.White.copy(alpha = 0.55f)
 /** How much of the video is loaded, 0..1; 0 while the length is not known. */
 private fun loadedFraction(bufferedPosition: Long, duration: Long): Float =
     if (duration > 0L) (bufferedPosition.toFloat() / duration).coerceIn(0f, 1f) else 0f
-
-@Composable
-private fun OptionButton(label: String, modifier: Modifier = Modifier, primary: Boolean = false, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    Surface(
-        color = when {
-            primary -> Color(0xFFE50914)
-            focused -> Color(0xFF3A3A48)
-            else -> Color(0xFF26262F)
-        },
-        shape = RoundedCornerShape(8.dp),
-        border = if (focused) BorderStroke(2.dp, Color.White) else null,
-        modifier = modifier
-            .onFocusChanged { focused = it.isFocused }
-            .clickable { onClick() }
-    ) {
-        Text(
-            label,
-            color = Color.White,
-            fontSize = 14.sp,
-            fontWeight = FontWeight.SemiBold,
-            textAlign = TextAlign.Center,
-            modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp)
-        )
-    }
-}
-
-@Composable
-private fun OptionRow(label: String, selected: Boolean, onClick: () -> Unit) {
-    var focused by remember { mutableStateOf(false) }
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(if (focused) Color.White.copy(alpha = 0.18f) else Color.Transparent, RoundedCornerShape(8.dp))
-            .onFocusChanged { focused = it.isFocused }
-            .clickable { onClick() }
-            .padding(vertical = 6.dp, horizontal = 4.dp),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        RadioButton(
-            selected = selected,
-            onClick = null,
-            colors = RadioButtonDefaults.colors(selectedColor = Color(0xFFE50914))
-        )
-        Spacer(Modifier.width(8.dp))
-        Text(label, color = Color.White, fontSize = 13.sp)
-    }
-}
 
 private fun formatTime(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)

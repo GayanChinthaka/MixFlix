@@ -55,4 +55,41 @@ class SubtitleAdjusterTest {
             listOf(SubtitleCue(1000, 2500, "Hello")).toSrt()
         )
     }
+
+    @Test
+    fun timingAtDisplayMatchesARetimedFile() {
+        val cues = parseSubtitles(srt)
+        for (speed in SubtitleSpeed.entries) {
+            for (offset in listOf(-1500L, 0L, 2300L)) {
+                val retimed = cues.retimed(offset, speed)
+                // The line that a retimed file shows at a time, the display timing shows too.
+                for (position in listOf(1_200L, 2_000L, 3_700L, 59_000L, 61_000L, 62_900L, 64_000L)) {
+                    assertEquals(
+                        "speed $speed, offset $offset, at $position",
+                        retimed.textAt(position),
+                        cues.textAt(subtitleTimeAt(position, offset, speed))
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun theLinePickedAsSpokenNowShowsNow() {
+        val cue = SubtitleCue(60_000, 63_000, "Two")
+        for (speed in SubtitleSpeed.entries) {
+            val offset = offsetToShowNow(cue, positionMs = 75_250L, speed = speed)
+            assertEquals(75_250L, shownAt(cue, offset, speed))
+            assertEquals("Two", listOf(cue).textAt(subtitleTimeAt(75_250L, offset, speed)))
+        }
+    }
+
+    @Test
+    fun findsTheLinesAroundATime() {
+        val cues = (0 until 10).map { SubtitleCue(it * 1000L, it * 1000L + 500, "L$it") }
+        assertEquals(listOf(3, 4, 5, 6, 7), cues.linesAround(4_200L).map { it.index })
+        assertEquals(listOf(0, 1, 2), cues.linesAround(-5L).map { it.index })
+        assertEquals(listOf(8, 9), cues.linesAround(99_000L).map { it.index })
+        assertEquals(emptyList<Int>(), emptyList<SubtitleCue>().linesAround(1_000L).map { it.index })
+    }
 }
