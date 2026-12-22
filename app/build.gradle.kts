@@ -29,8 +29,8 @@ android {
         applicationId = "com.pokerlanka.mixflix"
         minSdk = 24
         targetSdk = 35
-        versionCode = 19
-        versionName = "5.7.0"
+        versionCode = 20
+        versionName = "5.8.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
