@@ -299,6 +299,11 @@ fun VideoPlayerScreen(
 
     var seekDragFraction by remember { mutableStateOf<Float?>(null) }
     var playWhenReady by remember { mutableStateOf(true) }
+    // The player's state (buffering, ready, ended), so the button shows Play again at the end.
+    var playbackState by remember { mutableIntStateOf(Player.STATE_IDLE) }
+    // The button follows what the viewer asked for, not whether the picture moves: while the
+    // video buffers it still shows Pause, still pauses, and does not change when buffering ends.
+    val showPauseButton = playWhenReady && playbackState != Player.STATE_ENDED && playbackState != Player.STATE_IDLE
 
     var showQualityMenu by remember { mutableStateOf(false) }
     var showSubtitleMenu by remember { mutableStateOf(false) }
@@ -828,21 +833,19 @@ fun VideoPlayerScreen(
             override fun onPlayWhenReadyChanged(play: Boolean, reason: Int) {
                 // Kept as state so the "Buffering" overlay hides as soon as the viewer pauses.
                 playWhenReady = play
+                // Paused, also while buffering: save where they stopped.
+                if (!play) saveProgressNow()
             }
 
             override fun onIsPlayingChanged(playing: Boolean) {
                 isPlaying = playing
-                if (playing) {
-                    isBuffering = false
-                } else if (!exoPlayer.playWhenReady) {
-                    // User paused: save where they stopped.
-                    saveProgressNow()
-                }
+                if (playing) isBuffering = false
             }
 
-            override fun onPlaybackStateChanged(playbackState: Int) {
-                isBuffering = playbackState == Player.STATE_BUFFERING && !exoPlayer.isPlaying
-                if (playbackState == Player.STATE_READY) {
+            override fun onPlaybackStateChanged(state: Int) {
+                playbackState = state
+                isBuffering = state == Player.STATE_BUFFERING && !exoPlayer.isPlaying
+                if (state == Player.STATE_READY) {
                     isBuffering = false
                     duration = exoPlayer.duration.coerceAtLeast(0L)
                     playerError = null
@@ -885,7 +888,7 @@ fun VideoPlayerScreen(
 
     // Keep the screen (and the Android TV screensaver) off while video plays, loads or buffers.
     val hostView = LocalView.current
-    val keepScreenAwake = streamResult == null || isPlaying || isBuffering
+    val keepScreenAwake = streamResult == null || isPlaying || (isBuffering && playWhenReady)
     DisposableEffect(hostView, keepScreenAwake) {
         hostView.keepScreenOn = keepScreenAwake
         onDispose { hostView.keepScreenOn = false }
@@ -976,7 +979,7 @@ fun VideoPlayerScreen(
     LaunchedEffect(remoteControlEvents, exoPlayer) {
         remoteControlEvents?.collect { ctrl ->
             when (ctrl) {
-                "TOGGLE_PLAY" -> if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                "TOGGLE_PLAY" -> togglePlayPause(exoPlayer)
                 "SEEK_BACKWARD" -> exoPlayer.seekTo((exoPlayer.currentPosition - 10_000L).coerceAtLeast(0L))
                 "SEEK_FORWARD" -> exoPlayer.seekTo(exoPlayer.currentPosition + 10_000L)
                 "STOP" -> onBack()
@@ -1033,7 +1036,7 @@ fun VideoPlayerScreen(
                             true
                         }
                         code == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE -> {
-                            if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                            togglePlayPause(exoPlayer)
                             showControls = true
                             true
                         }
@@ -1050,7 +1053,7 @@ fun VideoPlayerScreen(
                         !showControls && activeError == null && streamResult != null -> {
                             when (code) {
                                 KeyEvent.KEYCODE_DPAD_CENTER, KeyEvent.KEYCODE_ENTER -> {
-                                    if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play()
+                                    togglePlayPause(exoPlayer)
                                     showControls = true
                                     true
                                 }
@@ -1394,7 +1397,7 @@ fun VideoPlayerScreen(
                                 Icon(Icons.Default.Replay10, contentDescription = stringResource(R.string.player_rewind_10), tint = Color.White, modifier = Modifier.size(32.dp))
                             }
                             FocusablePlayerIcon(
-                                onClick = { if (exoPlayer.isPlaying) exoPlayer.pause() else exoPlayer.play() },
+                                onClick = { togglePlayPause(exoPlayer) },
                                 shape = CircleShape,
                                 defaultColor = Color(0xFFE50914).copy(alpha = 0.9f),
                                 modifier = Modifier
@@ -1407,8 +1410,8 @@ fun VideoPlayerScreen(
                                     }
                             ) {
                                 Icon(
-                                    imageVector = if (isPlaying) Icons.Default.Pause else Icons.Default.PlayArrow,
-                                    contentDescription = stringResource(if (isPlaying) R.string.player_pause else R.string.player_play),
+                                    imageVector = if (showPauseButton) Icons.Default.Pause else Icons.Default.PlayArrow,
+                                    contentDescription = stringResource(if (showPauseButton) R.string.player_pause else R.string.player_play),
                                     tint = Color.White,
                                     modifier = Modifier.size(42.dp)
                                 )
@@ -3004,3 +3007,12 @@ private fun bufferControl(context: android.content.Context): DefaultLoadControl 
 
 /** Where a race of servers starts. [alone] loads just that server, as when the viewer picks it. */
 private data class RaceRequest(val from: Int, val alone: Boolean = false, val nonce: Int = 0)
+
+/**
+ * Play or pause, by what the viewer asked for rather than whether the picture moves: a
+ * press while the video buffers pauses it. At the end, Play starts it again from the start.
+ */
+@OptIn(UnstableApi::class)
+private fun togglePlayPause(player: Player) {
+    androidx.media3.common.util.Util.handlePlayPauseButtonAction(player)
+}
