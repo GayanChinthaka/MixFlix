@@ -104,151 +104,174 @@ private val SearchType.icon: ImageVector
  *
  * A chosen filter is outlined in red, shows its value, and has an × that clears just that
  * filter. On TV, where the × cannot take focus, "Any" at the top of each list does the same.
+ *
+ * [singleRow] puts every chip in one row that scrolls sideways: a TV screen is too low for four.
  */
 @Composable
 fun SearchFilterBar(
     filters: SearchFilters,
     onChange: (SearchFilters) -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    singleRow: Boolean = false
 ) {
     // Only categories that exist for the chosen type (and network) here: Film-Noir with
     // TV Series, for example, could only ever find nothing.
     val categoryOptions = SearchCategory.entries.filter { filters.copy(category = it).mediaTypes().isNotEmpty() }
-    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
-        FilterRow {
-            items(SearchType.entries.size) { i ->
-                val type = SearchType.entries[i]
-                FilterPill(
-                    label = stringResource(type.labelRes),
-                    icon = type.icon,
-                    selected = filters.type == type,
-                    solid = true,
-                    onClick = {
-                        // Networks are for series; picking Movies drops a chosen network. A
-                        // category the new type does not have is dropped too.
-                        val next = filters.copy(type = type, network = filters.network.takeIf { type != SearchType.MOVIE })
+    val typeChips: LazyListScope.() -> Unit = {
+        items(SearchType.entries.size) { i ->
+            val type = SearchType.entries[i]
+            FilterPill(
+                label = stringResource(type.labelRes),
+                icon = type.icon,
+                selected = filters.type == type,
+                solid = true,
+                onClick = {
+                    // Networks are for series; picking Movies drops a chosen network. A
+                    // category the new type does not have is dropped too.
+                    val next = filters.copy(type = type, network = filters.network.takeIf { type != SearchType.MOVIE })
+                    onChange(if (next.mediaTypes().isEmpty()) next.copy(category = null) else next)
+                }
+            )
+        }
+    }
+    val detailChips: LazyListScope.() -> Unit = {
+        item {
+            DropdownFilter(
+                icon = Icons.Outlined.Category,
+                name = stringResource(R.string.search_filter_genre),
+                value = filters.category?.let { stringResource(it.labelRes) },
+                onClear = { onChange(filters.copy(category = null)) },
+                options = listOf<SearchCategory?>(null) + categoryOptions,
+                optionLabel = { it?.let { c -> stringResource(c.labelRes) } ?: stringResource(R.string.search_filter_any_genre) },
+                isChosen = { it == filters.category },
+                onPick = { onChange(filters.copy(category = it)) }
+            )
+        }
+        item {
+            DropdownFilter(
+                icon = Icons.Outlined.CalendarMonth,
+                name = stringResource(R.string.search_filter_year),
+                value = filters.year?.let { yearLabel(it) },
+                onClear = { onChange(filters.copy(year = null)) },
+                options = listOf<YearRange?>(null) + YearRange.entries,
+                optionLabel = { it?.let { y -> yearLabel(y) } ?: stringResource(R.string.search_filter_any_year) },
+                isChosen = { it == filters.year },
+                onPick = { onChange(filters.copy(year = it)) }
+            )
+        }
+        item {
+            DropdownFilter(
+                icon = Icons.Outlined.StarOutline,
+                name = stringResource(R.string.search_filter_rating),
+                value = if (filters.minRating > 0) stringResource(R.string.search_filter_rating_value, filters.minRating) else null,
+                onClear = { onChange(filters.copy(minRating = 0)) },
+                options = SEARCH_RATING_OPTIONS,
+                optionLabel = {
+                    if (it == 0) stringResource(R.string.search_filter_any_rating)
+                    else stringResource(R.string.search_filter_rating_value, it)
+                },
+                isChosen = { it == filters.minRating },
+                onPick = { onChange(filters.copy(minRating = it)) }
+            )
+        }
+    }
+    val orderChips: LazyListScope.() -> Unit = {
+        item {
+            val sortLabel = stringResource(R.string.search_sort_value, stringResource(filters.sort.labelRes))
+            DropdownFilter(
+                icon = Icons.AutoMirrored.Outlined.Sort,
+                name = sortLabel,
+                value = sortLabel.takeIf { filters.sort != SearchSort.POPULAR },
+                onClear = { onChange(filters.copy(sort = SearchSort.POPULAR)) },
+                options = SearchSort.entries,
+                optionLabel = { stringResource(it.labelRes) },
+                isChosen = { it == filters.sort },
+                onPick = { onChange(filters.copy(sort = it)) }
+            )
+        }
+        item {
+            DropdownFilter(
+                icon = Icons.Outlined.Language,
+                name = stringResource(R.string.search_filter_language),
+                value = filters.language?.let { languageName(it) },
+                onClear = { onChange(filters.copy(language = null)) },
+                options = listOf<String?>(null) + SEARCH_LANGUAGES.sortedBy { languageName(it) },
+                optionLabel = { it?.let { l -> languageName(l) } ?: stringResource(R.string.search_filter_any_language) },
+                isChosen = { it == filters.language },
+                onPick = { onChange(filters.copy(language = it)) }
+            )
+        }
+        if (filters.type != SearchType.MOVIE) {
+            item {
+                DropdownFilter(
+                    icon = Icons.Outlined.LiveTv,
+                    name = stringResource(R.string.search_filter_network),
+                    value = filters.network?.displayName,
+                    onClear = { onChange(filters.copy(network = null)) },
+                    options = listOf<SearchNetwork?>(null) + SearchNetwork.entries,
+                    optionLabel = { it?.displayName ?: stringResource(R.string.search_filter_any_network) },
+                    isChosen = { it == filters.network },
+                    onPick = {
+                        // A network means series: a movies-only category no longer applies.
+                        val next = filters.copy(network = it)
                         onChange(if (next.mediaTypes().isEmpty()) next.copy(category = null) else next)
                     }
                 )
             }
         }
-        FilterRow {
-            item {
-                DropdownFilter(
-                    icon = Icons.Outlined.Category,
-                    name = stringResource(R.string.search_filter_genre),
-                    value = filters.category?.let { stringResource(it.labelRes) },
-                    onClear = { onChange(filters.copy(category = null)) },
-                    options = listOf<SearchCategory?>(null) + categoryOptions,
-                    optionLabel = { it?.let { c -> stringResource(c.labelRes) } ?: stringResource(R.string.search_filter_any_genre) },
-                    isChosen = { it == filters.category },
-                    onPick = { onChange(filters.copy(category = it)) }
-                )
-            }
-            item {
-                DropdownFilter(
-                    icon = Icons.Outlined.CalendarMonth,
-                    name = stringResource(R.string.search_filter_year),
-                    value = filters.year?.let { yearLabel(it) },
-                    onClear = { onChange(filters.copy(year = null)) },
-                    options = listOf<YearRange?>(null) + YearRange.entries,
-                    optionLabel = { it?.let { y -> yearLabel(y) } ?: stringResource(R.string.search_filter_any_year) },
-                    isChosen = { it == filters.year },
-                    onPick = { onChange(filters.copy(year = it)) }
-                )
-            }
-            item {
-                DropdownFilter(
-                    icon = Icons.Outlined.StarOutline,
-                    name = stringResource(R.string.search_filter_rating),
-                    value = if (filters.minRating > 0) stringResource(R.string.search_filter_rating_value, filters.minRating) else null,
-                    onClear = { onChange(filters.copy(minRating = 0)) },
-                    options = SEARCH_RATING_OPTIONS,
-                    optionLabel = {
-                        if (it == 0) stringResource(R.string.search_filter_any_rating)
-                        else stringResource(R.string.search_filter_rating_value, it)
-                    },
-                    isChosen = { it == filters.minRating },
-                    onPick = { onChange(filters.copy(minRating = it)) }
-                )
-            }
+    }
+    val releasedOnly: @Composable () -> Unit = {
+        FilterPill(
+            label = stringResource(R.string.search_filter_released_only),
+            icon = Icons.Outlined.EventAvailable,
+            selected = filters.releasedOnly,
+            onClick = { onChange(filters.copy(releasedOnly = !filters.releasedOnly)) }
+        )
+    }
+    val clearAll: @Composable () -> Unit = {
+        FilterPill(
+            label = stringResource(R.string.search_filter_clear_all, filters.activeCount),
+            icon = Icons.Default.Close,
+            selected = false,
+            labelColor = ChosenAccent,
+            iconColor = ChosenAccent,
+            onClick = { onChange(SearchFilters()) }
+        )
+    }
+    if (singleRow) {
+        FilterRow(modifier) {
+            typeChips()
+            detailChips()
+            orderChips()
+            item { releasedOnly() }
+            if (filters.isActive) item { clearAll() }
         }
-        FilterRow {
-            item {
-                val sortLabel = stringResource(R.string.search_sort_value, stringResource(filters.sort.labelRes))
-                DropdownFilter(
-                    icon = Icons.AutoMirrored.Outlined.Sort,
-                    name = sortLabel,
-                    value = sortLabel.takeIf { filters.sort != SearchSort.POPULAR },
-                    onClear = { onChange(filters.copy(sort = SearchSort.POPULAR)) },
-                    options = SearchSort.entries,
-                    optionLabel = { stringResource(it.labelRes) },
-                    isChosen = { it == filters.sort },
-                    onPick = { onChange(filters.copy(sort = it)) }
-                )
-            }
-            item {
-                DropdownFilter(
-                    icon = Icons.Outlined.Language,
-                    name = stringResource(R.string.search_filter_language),
-                    value = filters.language?.let { languageName(it) },
-                    onClear = { onChange(filters.copy(language = null)) },
-                    options = listOf<String?>(null) + SEARCH_LANGUAGES.sortedBy { languageName(it) },
-                    optionLabel = { it?.let { l -> languageName(l) } ?: stringResource(R.string.search_filter_any_language) },
-                    isChosen = { it == filters.language },
-                    onPick = { onChange(filters.copy(language = it)) }
-                )
-            }
-            if (filters.type != SearchType.MOVIE) {
-                item {
-                    DropdownFilter(
-                        icon = Icons.Outlined.LiveTv,
-                        name = stringResource(R.string.search_filter_network),
-                        value = filters.network?.displayName,
-                        onClear = { onChange(filters.copy(network = null)) },
-                        options = listOf<SearchNetwork?>(null) + SearchNetwork.entries,
-                        optionLabel = { it?.displayName ?: stringResource(R.string.search_filter_any_network) },
-                        isChosen = { it == filters.network },
-                        onPick = {
-                            // A network means series: a movies-only category no longer applies.
-                            val next = filters.copy(network = it)
-                            onChange(if (next.mediaTypes().isEmpty()) next.copy(category = null) else next)
-                        }
-                    )
-                }
-            }
-        }
+        return
+    }
+    Column(modifier = modifier, verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        FilterRow(content = typeChips)
+        FilterRow(content = detailChips)
+        FilterRow(content = orderChips)
         Row(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(vertical = 2.dp)
         ) {
-            FilterPill(
-                label = stringResource(R.string.search_filter_released_only),
-                icon = Icons.Outlined.EventAvailable,
-                selected = filters.releasedOnly,
-                onClick = { onChange(filters.copy(releasedOnly = !filters.releasedOnly)) }
-            )
+            releasedOnly()
             Spacer(Modifier.weight(1f))
             if (filters.isActive) {
                 Spacer(Modifier.width(8.dp))
-                FilterPill(
-                    label = stringResource(R.string.search_filter_clear_all, filters.activeCount),
-                    icon = Icons.Default.Close,
-                    selected = false,
-                    labelColor = ChosenAccent,
-                    iconColor = ChosenAccent,
-                    onClick = { onChange(SearchFilters()) }
-                )
+                clearAll()
             }
         }
     }
 }
 
 @Composable
-private fun FilterRow(content: LazyListScope.() -> Unit) {
+private fun FilterRow(modifier: Modifier = Modifier, content: LazyListScope.() -> Unit) {
     LazyRow(
+        modifier = modifier,
         horizontalArrangement = Arrangement.spacedBy(8.dp),
         contentPadding = PaddingValues(vertical = 2.dp),
         content = content

@@ -14,7 +14,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.lazy.grid.itemsIndexed
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Clear
@@ -51,7 +51,14 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.ui.focus.onFocusChanged
+import com.pokerlanka.mixflix.ui.theme.TvLayout
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import kotlinx.coroutines.flow.distinctUntilChanged
 import androidx.compose.ui.text.input.ImeAction
@@ -96,50 +103,61 @@ fun SearchScreen(
         }
     }
 
+    // TV: past the first row of results, the search box and filters make way for more results.
+    // Going back up to the first row brings them back.
+    var focusedResult by remember { mutableIntStateOf(0) }
+    LaunchedEffect(query, filters) { focusedResult = 0 }
+    val resultsOnly = isTv && !isSearching && errorRes == null && results.isNotEmpty() && focusedResult >= TvLayout.GRID_COLUMNS
+
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(AppBackground)
-            .padding(16.dp)
+            .padding(horizontal = if (isTv) TvLayout.ScreenPadding else 16.dp)
+            .padding(top = 16.dp, bottom = if (isTv) 0.dp else 16.dp)
     ) {
-        OutlinedTextField(
-            value = query,
-            onValueChange = onQueryChange,
-            placeholder = { Text(stringResource(R.string.search_placeholder), color = TextMuted) },
-            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary) },
-            trailingIcon = {
-                if (query.isNotEmpty()) {
-                    IconButton(onClick = { onQueryChange("") }) {
-                        Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.search_clear), tint = TextSecondary)
-                    }
-                }
-            },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
-            shape = RoundedCornerShape(12.dp),
-            colors = OutlinedTextFieldDefaults.colors(
-                focusedBorderColor = MoviepireRed,
-                unfocusedBorderColor = AppBorder,
-                focusedContainerColor = AppSurface,
-                unfocusedContainerColor = AppSurface,
-                focusedTextColor = TextPrimary,
-                unfocusedTextColor = TextPrimary
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
+        AnimatedVisibility(visible = !resultsOnly) {
+            Column {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = onQueryChange,
+                    placeholder = { Text(stringResource(R.string.search_placeholder), color = TextMuted) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = TextSecondary) },
+                    trailingIcon = {
+                        if (query.isNotEmpty()) {
+                            IconButton(onClick = { onQueryChange("") }) {
+                                Icon(Icons.Default.Clear, contentDescription = stringResource(R.string.search_clear), tint = TextSecondary)
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                    keyboardActions = KeyboardActions(onSearch = { keyboard?.hide() }),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = MoviepireRed,
+                        unfocusedBorderColor = AppBorder,
+                        focusedContainerColor = AppSurface,
+                        unfocusedContainerColor = AppSurface,
+                        focusedTextColor = TextPrimary,
+                        unfocusedTextColor = TextPrimary
+                    ),
+                    modifier = Modifier.fillMaxWidth()
+                )
 
-        Spacer(Modifier.height(8.dp))
-        SearchFilterBar(filters = filters, onChange = onFiltersChange, modifier = Modifier.fillMaxWidth())
-        if (query.isNotBlank() && filters.hasBrowseOnlyFilters) {
-            Text(
-                stringResource(R.string.search_browse_only_note),
-                color = AppGold,
-                fontSize = 12.sp,
-                modifier = Modifier.padding(top = 4.dp)
-            )
+                Spacer(Modifier.height(8.dp))
+                SearchFilterBar(filters = filters, onChange = onFiltersChange, modifier = Modifier.fillMaxWidth(), singleRow = isTv)
+                if (query.isNotBlank() && filters.hasBrowseOnlyFilters) {
+                    Text(
+                        stringResource(R.string.search_browse_only_note),
+                        color = AppGold,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(top = 4.dp)
+                    )
+                }
+                Spacer(Modifier.height(8.dp))
+            }
         }
-        Spacer(Modifier.height(8.dp))
 
         when {
             isSearching -> {
@@ -181,20 +199,27 @@ fun SearchScreen(
             else -> {
                 LazyVerticalGrid(
                     state = gridState,
-                    columns = GridCells.Adaptive(minSize = if (isTv) 150.dp else 115.dp),
-                    contentPadding = PaddingValues(bottom = 24.dp),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    columns = if (isTv) GridCells.Fixed(TvLayout.GRID_COLUMNS) else GridCells.Adaptive(minSize = 115.dp),
+                    // On TV, room above for a focused card to grow.
+                    contentPadding = PaddingValues(top = if (isTv) 10.dp else 0.dp, bottom = 24.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (isTv) TvLayout.CardSpacing else 12.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    items(results, key = { "${it.mediaType}_${it.id}" }) { item ->
-                        MediaPosterCard(
-                            item = item,
-                            cardWidth = if (isTv) 150.dp else 120.dp,
-                            onClick = {
-                                keyboard?.hide()
-                                onMediaClick(item.id, item.mediaType)
-                            }
-                        )
+                    itemsIndexed(results, key = { _, it -> "${it.mediaType}_${it.id}" }) { index, item ->
+                        Box(
+                            modifier = Modifier.onFocusChanged { if (it.hasFocus) focusedResult = index },
+                            // The card fills its grid cell.
+                            propagateMinConstraints = true
+                        ) {
+                            MediaPosterCard(
+                                item = item,
+                                cardWidth = if (isTv) TvLayout.CardWidth else 120.dp,
+                                onClick = {
+                                    keyboard?.hide()
+                                    onMediaClick(item.id, item.mediaType)
+                                }
+                            )
+                        }
                     }
                     if (isLoadingMore) {
                         item(span = { GridItemSpan(maxLineSpan) }) {

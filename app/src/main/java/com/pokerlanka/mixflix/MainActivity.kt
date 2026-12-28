@@ -34,16 +34,11 @@ import androidx.annotation.StringRes
 import androidx.compose.ui.res.stringResource
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.ui.draw.clip
 import androidx.compose.foundation.lazy.grid.rememberLazyGridState
@@ -57,7 +52,6 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -68,7 +62,6 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.unit.dp
@@ -86,6 +79,8 @@ import com.pokerlanka.mixflix.ui.theme.AppBackground
 import com.pokerlanka.mixflix.ui.theme.AppSurface
 import com.pokerlanka.mixflix.ui.theme.TextMuted
 import com.pokerlanka.mixflix.ui.theme.TextPrimary
+import com.pokerlanka.mixflix.ui.theme.TvFocusScroll
+import com.pokerlanka.mixflix.ui.theme.TvLayout
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
 import com.pokerlanka.mixflix.ui.theme.MoviepireTheme
 import com.pokerlanka.mixflix.ui.viewmodel.MainViewModel
@@ -93,6 +88,8 @@ import com.pokerlanka.mixflix.core.account.ActiveSession
 import com.pokerlanka.mixflix.core.sync.SyncStatus
 import com.pokerlanka.mixflix.ui.components.GuestAvatar
 import com.pokerlanka.mixflix.ui.components.ProfileAvatar
+import com.pokerlanka.mixflix.ui.components.TvRailItem
+import com.pokerlanka.mixflix.ui.components.TvSideRail
 import com.pokerlanka.mixflix.ui.screens.AccountHeader
 import com.pokerlanka.mixflix.ui.screens.AccountSettingsHost
 import com.pokerlanka.mixflix.ui.screens.ProfilePickerHost
@@ -861,59 +858,27 @@ private fun MoviepireRoot(
     }
 
     if (isTv) {
-        Row(
+        Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(AppBackground)
         ) {
-            Box(
-                modifier = Modifier
-                    .width(56.dp)
-                    .fillMaxHeight()
-                    .background(AppSurface),
-                contentAlignment = Alignment.Center
-            ) {
-                TvProfileButton(
-                    name = activeProfile?.name,
-                    avatar = activeProfile?.avatar ?: 0,
-                    onClick = { viewModel.openProfilePicker() },
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 16.dp)
-                )
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally
-                ) {
-                    AppTab.forDevice(isTv).forEach { tab ->
-                        val selected = currentTab == tab
-                        var isFocused by remember { mutableStateOf(false) }
-                        val circleColor = when {
-                            selected -> MoviepireRed
-                            isFocused -> Color(0xFF343442)
-                            else -> Color.Transparent
-                        }
-                        Surface(
-                            color = circleColor,
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .size(42.dp)
-                                .onFocusChanged { isFocused = it.isFocused }
-                                .clickable { currentTab = tab }
-                        ) {
-                            Box(contentAlignment = Alignment.Center) {
-                                Icon(
-                                    imageVector = tab.icon,
-                                    contentDescription = stringResource(tab.labelRes),
-                                    tint = if (selected) Color.White else if (isFocused) TextPrimary else TextMuted,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                            }
-                        }
-                    }
-                }
+            TvFocusScroll(restAt = if (currentTab == AppTab.HOME) 0.42f else 0.3f) {
+                contentBody(Modifier.fillMaxSize().padding(start = TvLayout.RailWidth))
             }
-            contentBody(Modifier.weight(1f).fillMaxHeight())
+            TvSideRail(
+                items = AppTab.forDevice(isTv).map { tab ->
+                    TvRailItem(
+                        label = stringResource(tab.labelRes),
+                        icon = tab.icon,
+                        selected = currentTab == tab,
+                        onClick = { currentTab = tab }
+                    )
+                },
+                profileName = activeProfile?.name,
+                profileAvatar = activeProfile?.avatar ?: 0,
+                onProfileClick = { viewModel.openProfilePicker() }
+            )
         }
     } else {
         Scaffold(
@@ -963,29 +928,6 @@ private fun MoviepireRoot(
                     .padding(innerPadding)
             )
         }
-    }
-}
-
-/** TV: who is watching, at the foot of the side rail (null name: Guest). Opens "Who's watching?". */
-@Composable
-private fun TvProfileButton(
-    name: String?,
-    avatar: Int,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    var isFocused by remember { mutableStateOf(false) }
-    Box(
-        modifier = modifier
-            .size(42.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(if (isFocused) TextPrimary else Color.Transparent)
-            .padding(3.dp)
-            .onFocusChanged { isFocused = it.isFocused }
-            .clickable(onClick = onClick),
-        contentAlignment = Alignment.Center
-    ) {
-        if (name == null) GuestAvatar(36.dp) else ProfileAvatar(name, avatar, 36.dp)
     }
 }
 

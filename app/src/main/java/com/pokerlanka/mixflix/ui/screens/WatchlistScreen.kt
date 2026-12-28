@@ -59,6 +59,9 @@ import com.pokerlanka.mixflix.ui.theme.MoviepireRed
 import com.pokerlanka.mixflix.ui.theme.TextMuted
 import com.pokerlanka.mixflix.ui.theme.TextPrimary
 import com.pokerlanka.mixflix.ui.theme.TextSecondary
+import com.pokerlanka.mixflix.ui.theme.TvLayout
+import com.pokerlanka.mixflix.ui.components.focusOutline
+import androidx.compose.foundation.shape.CircleShape
 
 /** The two lists on the My List tab. */
 enum class MyListSection { WATCHLIST, WATCHED }
@@ -89,19 +92,46 @@ fun WatchlistScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(AppBackground)
-            .padding(16.dp)
+            .padding(horizontal = if (isTv) TvLayout.ScreenPadding else 16.dp)
+            .padding(top = 16.dp, bottom = if (isTv) 0.dp else 16.dp)
     ) {
+        var gridHasFocus by remember { mutableStateOf(false) }
+        val sectionChips: @Composable () -> Unit = {
+            SectionChip(
+                label = stringResource(R.string.my_list_watchlist, watchlist.size),
+                icon = Icons.Default.Bookmark,
+                selected = section == MyListSection.WATCHLIST,
+                onClick = { onSectionChange(MyListSection.WATCHLIST) }
+            )
+            SectionChip(
+                label = stringResource(R.string.my_list_watched, watched.size),
+                icon = Icons.Default.CheckCircle,
+                selected = section == MyListSection.WATCHED,
+                onClick = { onSectionChange(MyListSection.WATCHED) }
+            )
+        }
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = stringResource(R.string.my_list_title),
                 color = TextPrimary,
                 fontSize = 22.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.weight(1f)
+                modifier = if (isTv) Modifier.padding(end = 20.dp) else Modifier.weight(1f)
             )
+            if (isTv) {
+                // One line for all of it: a TV screen is low, and the posters need the height.
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { sectionChips() }
+                Text(
+                    text = if (gridHasFocus) stringResource(R.string.tv_hold_for_options) else "",
+                    color = TextMuted,
+                    fontSize = 12.sp,
+                    textAlign = TextAlign.End,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                )
+            }
             var menuOpen by remember { mutableStateOf(false) }
             Box {
-                IconButton(onClick = { menuOpen = true }) {
+                IconButton(onClick = { menuOpen = true }, modifier = Modifier.focusOutline(CircleShape)) {
                     Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.my_list_more), tint = TextPrimary)
                 }
                 DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
@@ -118,22 +148,11 @@ fun WatchlistScreen(
                 }
             }
         }
-        Spacer(Modifier.height(12.dp))
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            SectionChip(
-                label = stringResource(R.string.my_list_watchlist, watchlist.size),
-                icon = Icons.Default.Bookmark,
-                selected = section == MyListSection.WATCHLIST,
-                onClick = { onSectionChange(MyListSection.WATCHLIST) }
-            )
-            SectionChip(
-                label = stringResource(R.string.my_list_watched, watched.size),
-                icon = Icons.Default.CheckCircle,
-                selected = section == MyListSection.WATCHED,
-                onClick = { onSectionChange(MyListSection.WATCHED) }
-            )
+        Spacer(Modifier.height(if (isTv) 4.dp else 12.dp))
+        if (!isTv) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { sectionChips() }
+            Spacer(Modifier.height(14.dp))
         }
-        Spacer(Modifier.height(14.dp))
 
         val cards = when (section) {
             MyListSection.WATCHLIST -> watchlist.map {
@@ -159,27 +178,18 @@ fun WatchlistScreen(
                 )
             }
         } else {
-            var gridHasFocus by remember { mutableStateOf(false) }
-            if (isTv) {
-                // Keeps its line when hidden, so the grid does not jump as focus enters it.
-                Text(
-                    text = if (gridHasFocus) stringResource(R.string.tv_hold_for_options) else "",
-                    color = TextMuted,
-                    fontSize = 12.sp
-                )
-                Spacer(Modifier.height(6.dp))
-            }
             LazyVerticalGrid(
-                columns = GridCells.Adaptive(minSize = if (isTv) 150.dp else 115.dp),
-                contentPadding = PaddingValues(bottom = 24.dp),
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                columns = if (isTv) GridCells.Fixed(TvLayout.GRID_COLUMNS) else GridCells.Adaptive(minSize = 115.dp),
+                // On TV, room above for a focused card to grow.
+                contentPadding = PaddingValues(top = if (isTv) 10.dp else 0.dp, bottom = 24.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isTv) TvLayout.CardSpacing else 12.dp),
                 verticalArrangement = Arrangement.spacedBy(16.dp),
                 modifier = Modifier.onFocusChanged { gridHasFocus = it.hasFocus }
             ) {
                 items(cards, key = { "${section.name}_${it.key}" }) { card ->
                     MediaPosterCard(
                         item = card.item,
-                        cardWidth = if (isTv) 150.dp else 120.dp,
+                        cardWidth = if (isTv) TvLayout.CardWidth else 120.dp,
                         onRemove = {
                             if (section == MyListSection.WATCHLIST) onRemoveFromWatchlist(card.key)
                             else onRemoveFromWatched(card.key)

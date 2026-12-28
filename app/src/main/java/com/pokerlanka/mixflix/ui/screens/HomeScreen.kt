@@ -8,11 +8,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
@@ -57,6 +59,8 @@ import com.pokerlanka.mixflix.ui.theme.TextMuted
 import com.pokerlanka.mixflix.ui.theme.TextPrimary
 import com.pokerlanka.mixflix.ui.theme.TextSecondary
 import com.pokerlanka.mixflix.ui.theme.MoviepireRed
+import com.pokerlanka.mixflix.ui.theme.AppGold
+import com.pokerlanka.mixflix.ui.theme.TvLayout
 import com.pokerlanka.mixflix.ui.viewmodel.HomeUiState
 
 @Composable
@@ -91,7 +95,7 @@ fun HomeScreen(
             }
         }
         else -> {
-            val cardWidth = if (isTv) 150.dp else 124.dp
+            val cardWidth = if (isTv) TvLayout.CardWidth else 124.dp
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
@@ -133,33 +137,36 @@ fun HomeScreen(
 
                 if (state.trendingMovies.isNotEmpty()) {
                     item {
-                        MediaCarousel(stringResource(R.string.home_trending_movies), state.trendingMovies, cardWidth, onMediaClick)
+                        MediaCarousel(stringResource(R.string.home_trending_movies), state.trendingMovies, cardWidth, isTv, onMediaClick)
                     }
                 }
                 if (state.trendingTv.isNotEmpty()) {
                     item {
-                        MediaCarousel(stringResource(R.string.home_trending_tv), state.trendingTv, cardWidth, onMediaClick)
+                        MediaCarousel(stringResource(R.string.home_trending_tv), state.trendingTv, cardWidth, isTv, onMediaClick)
                     }
                 }
                 if (state.popularMovies.isNotEmpty()) {
                     item {
-                        MediaCarousel(stringResource(R.string.home_popular_movies), state.popularMovies, cardWidth, onMediaClick)
+                        MediaCarousel(stringResource(R.string.home_popular_movies), state.popularMovies, cardWidth, isTv, onMediaClick)
                     }
                 }
                 if (state.popularTv.isNotEmpty()) {
                     item {
-                        MediaCarousel(stringResource(R.string.home_popular_tv), state.popularTv, cardWidth, onMediaClick)
+                        MediaCarousel(stringResource(R.string.home_popular_tv), state.popularTv, cardWidth, isTv, onMediaClick)
                     }
                 }
                 if (state.topRatedMovies.isNotEmpty()) {
                     item {
-                        MediaCarousel(stringResource(R.string.home_top_rated_movies), state.topRatedMovies, cardWidth, onMediaClick)
+                        MediaCarousel(stringResource(R.string.home_top_rated_movies), state.topRatedMovies, cardWidth, isTv, onMediaClick)
                     }
                 }
             }
         }
     }
 }
+
+/** Left and right edge of the rows. */
+private fun rowPadding(isTv: Boolean) = if (isTv) TvLayout.ScreenPadding else 16.dp
 
 @Composable
 private fun ContinueWatchingRow(
@@ -173,7 +180,7 @@ private fun ContinueWatchingRow(
     Column(modifier = Modifier.padding(top = 18.dp)) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 16.dp)
+            modifier = Modifier.padding(horizontal = rowPadding(isTv))
         ) {
             Text(
                 text = stringResource(R.string.home_continue_watching),
@@ -194,8 +201,8 @@ private fun ContinueWatchingRow(
         Spacer(Modifier.height(10.dp))
         LazyRow(
             modifier = Modifier.onFocusChanged { rowHasFocus = it.hasFocus },
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = rowPadding(isTv)),
+            horizontalArrangement = Arrangement.spacedBy(if (isTv) TvLayout.CardSpacing else 12.dp)
         ) {
             items(history, key = { it.key }) { entry ->
                 val type = if (entry.mediaType == "tv") MediaType.TV else MediaType.MOVIE
@@ -224,6 +231,9 @@ private fun ContinueWatchingRow(
     }
 }
 
+/** How much of the banner's width its picture takes on TV. */
+private const val TV_HERO_IMAGE_WIDTH = 0.7f
+
 @Composable
 private fun HeroBanner(
     item: MediaItem,
@@ -232,7 +242,7 @@ private fun HeroBanner(
     onOpenDetails: () -> Unit
 ) {
     val isUpcoming = remember(item.releaseDate) { ReleaseDates.isUpcoming(item.releaseDate) }
-    val bannerHeight = if (isTv) 320.dp else 360.dp
+    val bannerHeight = if (isTv) 240.dp else 360.dp
     androidx.compose.foundation.layout.BoxWithConstraints(
         modifier = Modifier
             .fillMaxWidth()
@@ -249,13 +259,26 @@ private fun HeroBanner(
             model = image,
             contentDescription = item.title,
             contentScale = ContentScale.Crop,
-            modifier = Modifier.fillMaxSize()
+            // TV: the picture sits at the right, clear of the text. Cut from the bottom, not the faces.
+            alignment = if (isTv) Alignment.TopCenter else Alignment.Center,
+            modifier = if (isTv) Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(TV_HERO_IMAGE_WIDTH)
+            else Modifier.fillMaxSize()
         )
+        if (isTv) {
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .fillMaxWidth(TV_HERO_IMAGE_WIDTH)
+                    .background(Brush.horizontalGradient(0f to AppBackground, 0.55f to Color.Transparent))
+            )
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .background(
-                    Brush.verticalGradient(
+                    if (isTv) Brush.verticalGradient(0.6f to Color.Transparent, 1f to AppBackground)
+                    else Brush.verticalGradient(
                         colors = listOf(
                             Color.Transparent,
                             AppBackground.copy(alpha = 0.55f),
@@ -267,7 +290,8 @@ private fun HeroBanner(
         Column(
             modifier = Modifier
                 .align(Alignment.BottomStart)
-                .padding(horizontal = 20.dp, vertical = 16.dp)
+                .padding(horizontal = if (isTv) TvLayout.ScreenPadding else 20.dp, vertical = 16.dp)
+                .then(if (isTv) Modifier.widthIn(max = 420.dp) else Modifier)
         ) {
             Text(
                 text = item.title,
@@ -278,13 +302,27 @@ private fun HeroBanner(
                 overflow = TextOverflow.Ellipsis
             )
             Spacer(Modifier.height(6.dp))
-            Text(
-                text = item.overview,
-                color = TextSecondary,
-                fontSize = 13.sp,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (isTv) {
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    if (item.rating > 0) {
+                        Text("★ " + String.format("%.1f", item.rating), color = AppGold, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                    if (item.releaseYear.isNotBlank()) Text(item.releaseYear, color = TextSecondary, fontSize = 13.sp)
+                    Text(
+                        stringResource(if (item.mediaType == MediaType.TV) R.string.search_type_tv else R.string.search_type_movies),
+                        color = TextSecondary,
+                        fontSize = 13.sp
+                    )
+                }
+            } else {
+                Text(
+                    text = item.overview,
+                    color = TextSecondary,
+                    fontSize = 13.sp,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Spacer(Modifier.height(12.dp))
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -318,6 +356,7 @@ private fun HeroBanner(
                 }
                 OutlinedButton(
                     onClick = onOpenDetails,
+                    modifier = Modifier.focusOutline(RoundedCornerShape(8.dp)),
                     shape = RoundedCornerShape(8.dp)
                 ) {
                     Text(stringResource(R.string.home_details), color = TextPrimary)
@@ -332,6 +371,7 @@ private fun MediaCarousel(
     title: String,
     items: List<MediaItem>,
     cardWidth: androidx.compose.ui.unit.Dp,
+    isTv: Boolean,
     onMediaClick: (Int, MediaType) -> Unit
 ) {
     Column(modifier = Modifier.padding(top = 18.dp)) {
@@ -340,12 +380,12 @@ private fun MediaCarousel(
             color = TextPrimary,
             fontSize = 18.sp,
             fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = 16.dp)
+            modifier = Modifier.padding(horizontal = rowPadding(isTv))
         )
         Spacer(Modifier.height(10.dp))
         LazyRow(
-            contentPadding = PaddingValues(horizontal = 16.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            contentPadding = PaddingValues(horizontal = rowPadding(isTv)),
+            horizontalArrangement = Arrangement.spacedBy(if (isTv) TvLayout.CardSpacing else 12.dp)
         ) {
             items(items, key = { "${it.mediaType}_${it.id}" }) { media ->
                 MediaPosterCard(

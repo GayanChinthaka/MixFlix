@@ -155,7 +155,7 @@ fun MediaPosterCard(
     ) {
         Card(
             shape = RoundedCornerShape(10.dp),
-            border = if (isFocused) BorderStroke(2.5.dp, MoviepireRed) else null,
+            border = if (isFocused) BorderStroke(2.5.dp, TextPrimary) else null,
             colors = CardDefaults.cardColors(containerColor = AppSurfaceVariant),
             modifier = Modifier
                 .fillMaxWidth()
@@ -238,16 +238,15 @@ fun MediaPosterCard(
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val secondLine = secondaryText ?: item.releaseYear
-                    if (secondLine.isNotBlank()) {
-                        Text(
-                            text = secondLine,
-                            color = TextMuted,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
+                    // Kept when empty, so every card is as tall as its neighbours. On a remote, Down
+                    // would otherwise move to a taller card in the same row, not to the next row.
+                    Text(
+                        text = secondaryText ?: item.releaseYear,
+                        color = TextMuted,
+                        fontSize = 11.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
                 if (onRemove != null && showMenuButton) {
                     IconButton(

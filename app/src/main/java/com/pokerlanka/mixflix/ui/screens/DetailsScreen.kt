@@ -14,9 +14,11 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -79,6 +81,7 @@ import com.pokerlanka.mixflix.ui.theme.AppSurface
 import com.pokerlanka.mixflix.ui.theme.TextMuted
 import com.pokerlanka.mixflix.ui.theme.TextPrimary
 import com.pokerlanka.mixflix.ui.theme.TextSecondary
+import com.pokerlanka.mixflix.ui.theme.TvFocusScroll
 import com.pokerlanka.mixflix.core.model.ReleaseDates
 import com.pokerlanka.mixflix.R
 import com.pokerlanka.mixflix.core.database.WatchHistoryEntity
@@ -180,14 +183,39 @@ fun DetailsScreen(
         state.details != null -> {
             val details = state.details
             val firstEp = state.episodes.firstOrNull()
-            LazyColumn(
+            val isUpcoming = ReleaseDates.isUpcoming(details.releaseDate)
+            val comingLabel = stringResource(R.string.coming_on_date, ReleaseDates.display(details.releaseDate))
+                .takeIf { isUpcoming }
+            val toggles: @Composable () -> Unit = {
+                ListToggle(
+                    selected = isSaved,
+                    onPicture = isTv,
+                    icon = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
+                    accent = MoviepireRed,
+                    description = stringResource(
+                        if (isSaved) R.string.details_remove_from_watchlist else R.string.details_add_to_watchlist
+                    ),
+                    onClick = { onToggleWatchlist(details) }
+                )
+                ListToggle(
+                    selected = isWatched,
+                    onPicture = isTv,
+                    icon = if (isWatched) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
+                    accent = AppSuccess,
+                    description = stringResource(
+                        if (isWatched) R.string.details_mark_not_watched else R.string.details_mark_watched
+                    ),
+                    onClick = { onToggleWatched(details) }
+                )
+            }
+            val page: @Composable () -> Unit = { LazyColumn(
                 state = listState,
                 modifier = Modifier
                     .fillMaxSize()
                     .background(AppBackground),
                 contentPadding = PaddingValues(bottom = 32.dp)
             ) {
-                item {
+                if (isTv) item { TvDetailsBanner(details, isWatched, comingLabel, onBack, toggles) } else item {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -226,58 +254,41 @@ fun DetailsScreen(
 
                 item {
                     Column(modifier = Modifier.padding(horizontal = 16.dp)) {
-                        // The buttons line up with the middle of the title's first line, also
-                        // when a long title wraps: the title aligns by its baseline, and the
-                        // buttons' centre sits half a capital letter above that baseline.
-                        val titleSize = 26.sp
-                        val halfCapPx = with(LocalDensity.current) { (titleSize * 0.355f).roundToPx() }
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            Text(
-                                text = details.title,
-                                color = TextPrimary,
-                                fontSize = titleSize,
-                                lineHeight = 31.sp,
-                                fontWeight = FontWeight.ExtraBold,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .alignBy(FirstBaseline)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier.alignBy { it.measuredHeight / 2 + halfCapPx }
-                            ) {
-                                ListToggle(
-                                    selected = isSaved,
-                                    icon = if (isSaved) Icons.Filled.Bookmark else Icons.Outlined.BookmarkBorder,
-                                    accent = MoviepireRed,
-                                    description = stringResource(
-                                        if (isSaved) R.string.details_remove_from_watchlist else R.string.details_add_to_watchlist
-                                    ),
-                                    onClick = { onToggleWatchlist(details) }
+                        if (!isTv) {
+                            // The buttons line up with the middle of the title's first line, also
+                            // when a long title wraps: the title aligns by its baseline, and the
+                            // buttons' centre sits half a capital letter above that baseline.
+                            val titleSize = 26.sp
+                            val halfCapPx = with(LocalDensity.current) { (titleSize * 0.355f).roundToPx() }
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                Text(
+                                    text = details.title,
+                                    color = TextPrimary,
+                                    fontSize = titleSize,
+                                    lineHeight = 31.sp,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .alignBy(FirstBaseline)
                                 )
-                                ListToggle(
-                                    selected = isWatched,
-                                    icon = if (isWatched) Icons.Filled.CheckCircle else Icons.Outlined.CheckCircle,
-                                    accent = AppSuccess,
-                                    description = stringResource(
-                                        if (isWatched) R.string.details_mark_not_watched else R.string.details_mark_watched
-                                    ),
-                                    onClick = { onToggleWatched(details) }
-                                )
+                                Spacer(Modifier.width(10.dp))
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.alignBy { it.measuredHeight / 2 + halfCapPx }
+                                ) {
+                                    toggles()
+                                }
                             }
+                            if (isWatched) {
+                                Spacer(Modifier.height(8.dp))
+                                WatchedTag()
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            DetailsMeta(details = details, comingLabel = comingLabel)
                         }
-                        if (isWatched) {
-                            Spacer(Modifier.height(8.dp))
-                            WatchedTag()
-                        }
-                        Spacer(Modifier.height(6.dp))
-                        val isUpcoming = ReleaseDates.isUpcoming(details.releaseDate)
-                        val comingLabel = stringResource(R.string.coming_on_date, ReleaseDates.display(details.releaseDate))
                         val firstEpLabel = firstEp?.let {
                             stringResource(R.string.season_episode_title, state.selectedSeason, it.episodeNumber, it.name)
                         }
-                        DetailsMeta(details = details, comingLabel = comingLabel.takeIf { isUpcoming })
                         Spacer(Modifier.height(16.dp))
 
                         val canResume = savedHistory != null && savedHistory.positionMs > 2_000L
@@ -285,120 +296,129 @@ fun DetailsScreen(
                         val targetEpisode = if (canResume && details.mediaType == MediaType.TV) savedHistory!!.episodeNumber else (firstEp?.episodeNumber ?: 1)
                         val targetLabel = if (canResume && details.mediaType == MediaType.TV) savedHistory?.episodeTitle else firstEpLabel
 
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(10.dp),
-                            modifier = if (isTv) Modifier.widthIn(max = 460.dp) else Modifier.fillMaxWidth()
-                        ) {
-                            // Watch here: Continue and Play from Beginning share one line.
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                verticalAlignment = Alignment.CenterVertically
+                        val actions: @Composable () -> Unit = {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.fillMaxWidth()
                             ) {
-                                Button(
-                                    onClick = {
-                                        onPlayLocal(
-                                            details,
-                                            targetSeason,
-                                            targetEpisode,
-                                            targetLabel,
-                                            if (canResume) savedHistory!!.positionMs else 0L
-                                        )
-                                    },
-                                    enabled = !isUpcoming,
-                                    colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
-                                    shape = RoundedCornerShape(10.dp),
-                                    contentPadding = PaddingValues(horizontal = 12.dp),
-                                    modifier = Modifier.focusOutline(RoundedCornerShape(10.dp)).weight(1f).height(46.dp)
+                                // Watch here: Continue and Play from Beginning share one line. On TV the trailer joins them.
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    val playLabel = when {
-                                        isUpcoming -> stringResource(R.string.details_not_released)
-                                        canResume -> stringResource(R.string.details_continue_watching)
-                                        details.mediaType == MediaType.TV -> stringResource(R.string.details_play_season_first, state.selectedSeason)
-                                        else -> stringResource(R.string.details_play_now)
-                                    }
-                                    FittedLabel(
-                                        full = playLabel,
-                                        short = if (canResume && !isUpcoming) stringResource(R.string.details_continue_short) else playLabel,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-
-                                if (canResume) {
-                                    OutlinedButton(
+                                    // Phone: equal halves of the line. TV: as wide as the label.
+                                    val lineShare = if (isTv) Modifier else Modifier.weight(1f)
+                                    Button(
                                         onClick = {
                                             onPlayLocal(
                                                 details,
-                                                state.selectedSeason,
-                                                firstEp?.episodeNumber ?: 1,
-                                                firstEpLabel,
-                                                0L
+                                                targetSeason,
+                                                targetEpisode,
+                                                targetLabel,
+                                                if (canResume) savedHistory!!.positionMs else 0L
                                             )
                                         },
+                                        enabled = !isUpcoming,
+                                        colors = ButtonDefaults.buttonColors(containerColor = MoviepireRed),
                                         shape = RoundedCornerShape(10.dp),
-                                        border = BorderStroke(1.dp, AppBorder),
-                                        contentPadding = PaddingValues(horizontal = 12.dp),
-                                        modifier = Modifier.weight(1f).height(46.dp)
+                                        contentPadding = PaddingValues(horizontal = if (isTv) 24.dp else 12.dp),
+                                        modifier = Modifier.focusOutline(RoundedCornerShape(10.dp)).then(lineShare).height(46.dp)
                                     ) {
-                                        Icon(Icons.Default.Replay, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                                        Icon(Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(20.dp))
                                         Spacer(Modifier.width(6.dp))
+                                        val playLabel = when {
+                                            isUpcoming -> stringResource(R.string.details_not_released)
+                                            canResume -> stringResource(R.string.details_continue_watching)
+                                            details.mediaType == MediaType.TV -> stringResource(R.string.details_play_season_first, state.selectedSeason)
+                                            else -> stringResource(R.string.details_play_now)
+                                        }
                                         FittedLabel(
-                                            full = stringResource(R.string.details_play_from_beginning),
-                                            short = stringResource(R.string.details_play_from_beginning_short),
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = TextPrimary
+                                            full = playLabel,
+                                            short = if (canResume && !isUpcoming) stringResource(R.string.details_continue_short) else playLabel,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+
+                                    if (canResume) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                onPlayLocal(
+                                                    details,
+                                                    state.selectedSeason,
+                                                    firstEp?.episodeNumber ?: 1,
+                                                    firstEpLabel,
+                                                    0L
+                                                )
+                                            },
+                                            shape = RoundedCornerShape(10.dp),
+                                            border = BorderStroke(1.dp, AppBorder),
+                                            contentPadding = PaddingValues(horizontal = if (isTv) 24.dp else 12.dp),
+                                            modifier = Modifier.focusOutline(RoundedCornerShape(10.dp)).then(lineShare).height(46.dp)
+                                        ) {
+                                            Icon(Icons.Default.Replay, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
+                                            Spacer(Modifier.width(6.dp))
+                                            FittedLabel(
+                                                full = stringResource(R.string.details_play_from_beginning),
+                                                short = stringResource(R.string.details_play_from_beginning_short),
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = TextPrimary
+                                            )
+                                        }
+                                    }
+                                    if (isTv) details.trailer?.let { trailer ->
+                                        TrailerButton(onClick = { onPlayTrailer(trailer) }, modifier = Modifier.height(46.dp))
+                                    }
+                                }
+
+                                if (!isTv) details.trailer?.let { trailer ->
+                                    TrailerButton(onClick = { onPlayTrailer(trailer) }, modifier = Modifier.fillMaxWidth().height(44.dp))
+                                }
+
+                                if (onDownload != null && details.mediaType == MediaType.MOVIE && !isUpcoming) {
+                                    MovieDownloadButton(
+                                        download = downloads[DownloadKeys.of(MediaType.MOVIE, details.id)],
+                                        onDownload = { onDownload(details, 1, 1, null) },
+                                        onOpenDownloads = onOpenDownloads
+                                    )
+                                }
+
+                                // Watch on the paired TV.
+                                if (!pairedTvName.isNullOrBlank()) {
+                                    Button(
+                                        onClick = {
+                                            onPlayOnTv(
+                                                details,
+                                                state.selectedSeason,
+                                                firstEp?.episodeNumber ?: 1
+                                            )
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F6FEB)),
+                                        shape = RoundedCornerShape(10.dp),
+                                        modifier = Modifier.fillMaxWidth().height(44.dp)
+                                    ) {
+                                        Icon(Icons.Default.Cast, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = stringResource(R.string.details_play_on_tv),
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
                             }
-
-                            details.trailer?.let { trailer ->
-                                TrailerButton(onClick = { onPlayTrailer(trailer) })
-                            }
-
-                            if (onDownload != null && details.mediaType == MediaType.MOVIE && !isUpcoming) {
-                                MovieDownloadButton(
-                                    download = downloads[DownloadKeys.of(MediaType.MOVIE, details.id)],
-                                    onDownload = { onDownload(details, 1, 1, null) },
-                                    onOpenDownloads = onOpenDownloads
-                                )
-                            }
-
-                            // Watch on the paired TV.
-                            if (!pairedTvName.isNullOrBlank()) {
-                                Button(
-                                    onClick = {
-                                        onPlayOnTv(
-                                            details,
-                                            state.selectedSeason,
-                                            firstEp?.episodeNumber ?: 1
-                                        )
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F6FEB)),
-                                    shape = RoundedCornerShape(10.dp),
-                                    modifier = Modifier.fillMaxWidth().height(44.dp)
-                                ) {
-                                    Icon(Icons.Default.Cast, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = stringResource(R.string.details_play_on_tv),
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
                         }
-
-                        Spacer(Modifier.height(14.dp))
-                        Text(
-                            text = details.overview,
-                            color = TextSecondary,
-                            fontSize = 14.sp,
-                            lineHeight = 20.sp
-                        )
+                        actions()
+                        if (!isTv) {
+                            Spacer(Modifier.height(14.dp))
+                            Text(
+                                text = details.overview,
+                                color = TextSecondary,
+                                fontSize = 14.sp,
+                                lineHeight = 20.sp
+                            )
+                        }
                     }
                 }
 
@@ -478,7 +498,98 @@ fun DetailsScreen(
                         )
                     }
                 }
+            } }
+            // Rests low enough for the banner to show whole above the Play button.
+            if (isTv) TvFocusScroll(restAt = 0.62f, content = page) else page()
+        }
+    }
+}
+
+/** TV: the title, its facts and its description over the picture, which fades out behind them. */
+@Composable
+private fun TvDetailsBanner(
+    details: MediaDetails,
+    isWatched: Boolean,
+    comingLabel: String?,
+    onBack: () -> Unit,
+    /** The watchlist and Watched buttons, at the right end of the title's line. */
+    toggles: @Composable () -> Unit
+) {
+    Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.matchParentSize()) {
+            AsyncImage(
+                model = details.backdropUrl ?: details.posterUrl,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                alignment = Alignment.TopCenter,
+                modifier = Modifier.align(Alignment.CenterEnd).fillMaxHeight().fillMaxWidth(0.75f)
+            )
+            Box(
+                Modifier
+                    .align(Alignment.CenterEnd)
+                    .fillMaxHeight()
+                    .fillMaxWidth(0.75f)
+                    .background(
+                        Brush.horizontalGradient(
+                            0f to AppBackground,
+                            0.35f to AppBackground.copy(alpha = 0.7f),
+                            0.75f to Color.Transparent
+                        )
+                    )
+            )
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .background(Brush.verticalGradient(0.6f to Color.Transparent, 1f to AppBackground))
+            )
+        }
+        IconButton(onClick = onBack, modifier = Modifier.padding(12.dp).focusOutline(CircleShape)) {
+            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = TextPrimary)
+        }
+        Column(
+            verticalArrangement = Arrangement.Bottom,
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 300.dp)
+                .padding(top = 68.dp)
+        ) {
+            Column(Modifier.padding(horizontal = 16.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = details.title,
+                        color = TextPrimary,
+                        fontSize = 30.sp,
+                        lineHeight = 36.sp,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier.widthIn(max = 580.dp)
+                    )
+                    Spacer(Modifier.weight(1f))
+                    toggles()
+                }
+                if (isWatched) {
+                    Spacer(Modifier.height(8.dp))
+                    WatchedTag()
+                }
+                Spacer(Modifier.height(8.dp))
+                DetailsMeta(details = details, comingLabel = comingLabel)
             }
+            // Runs across the bright part of the picture too, so it brings its own shade.
+            Text(
+                text = details.overview,
+                color = TextSecondary,
+                fontSize = 14.sp,
+                lineHeight = 20.sp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(
+                        Brush.verticalGradient(
+                            0f to Color.Transparent,
+                            0.3f to AppBackground.copy(alpha = 0.8f),
+                            1f to AppBackground
+                        )
+                    )
+                    .padding(start = 16.dp, end = 16.dp, top = 24.dp, bottom = 14.dp)
+            )
         }
     }
 }
@@ -493,6 +604,8 @@ private fun ListToggle(
     icon: androidx.compose.ui.graphics.vector.ImageVector,
     accent: Color,
     description: String,
+    /** Over a picture: a dark disc behind the icon, so it shows on a bright one. */
+    onPicture: Boolean = false,
     onClick: () -> Unit
 ) {
     val interaction = remember { MutableInteractionSource() }
@@ -500,7 +613,13 @@ private fun ListToggle(
     Surface(
         onClick = onClick,
         shape = CircleShape,
-        color = if (selected) accent.copy(alpha = 0.14f) else Color.Transparent,
+        color = when {
+            // A white outline alone is lost on a bright picture.
+            onPicture && focused -> TextPrimary
+            onPicture -> AppBackground.copy(alpha = 0.7f)
+            selected -> accent.copy(alpha = 0.14f)
+            else -> Color.Transparent
+        },
         border = BorderStroke(
             if (focused) 2.dp else 1.dp,
             when {
@@ -516,7 +635,11 @@ private fun ListToggle(
             Icon(
                 imageVector = icon,
                 contentDescription = description,
-                tint = if (selected) accent else TextPrimary,
+                tint = when {
+                    selected -> accent
+                    onPicture && focused -> AppBackground
+                    else -> TextPrimary
+                },
                 modifier = Modifier.size(22.dp)
             )
         }
@@ -741,12 +864,12 @@ internal fun MovieDownloadButton(download: DownloadEntity?, onDownload: () -> Un
 }
 
 @Composable
-private fun TrailerButton(onClick: () -> Unit) {
+private fun TrailerButton(onClick: () -> Unit, modifier: Modifier = Modifier) {
     OutlinedButton(
         onClick = onClick,
         shape = RoundedCornerShape(10.dp),
         border = BorderStroke(1.dp, AppBorder),
-        modifier = Modifier.focusOutline(RoundedCornerShape(10.dp)).fillMaxWidth().height(44.dp)
+        modifier = Modifier.focusOutline(RoundedCornerShape(10.dp)).then(modifier)
     ) {
         Icon(Icons.Default.SmartDisplay, contentDescription = null, tint = TextPrimary, modifier = Modifier.size(18.dp))
         Spacer(Modifier.width(6.dp))
