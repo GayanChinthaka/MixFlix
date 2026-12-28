@@ -47,6 +47,14 @@
                 <category android:name="android.intent.category.LAUNCHER" />
                 <category android:name="android.intent.category.LEANBACK_LAUNCHER" />
             </intent-filter>
+            <!-- Lets a TV remote app open MixFlix with com.pokerlanka.mixflix://open.
+                 The remote protocol sends only links, and a sideloaded app has no Play Store link. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.pokerlanka.mixflix" android:host="open" />
+            </intent-filter>
         </activity>
 
         <!-- WorkManager runs downloads in this service; Android 14+ needs its type declared. -->
